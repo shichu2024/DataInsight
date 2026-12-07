@@ -1,0 +1,281 @@
+{
+  "generated_at": "2026-12-07T22:33:10+08:00",
+  "row_count": 24,
+  "columns": [
+    "month",
+    "revenue",
+    "orders",
+    "profit",
+    "refund_rate",
+    "revenue_baseline",
+    "revenue_z",
+    "is_anomaly",
+    "anomaly_dir"
+  ],
+  "rows": [
+    {
+      "month": "2024-11",
+      "revenue": 9179074.65,
+      "orders": 8351,
+      "profit": 5729573.41,
+      "refund_rate": 4.3,
+      "revenue_baseline": null,
+      "revenue_z": null,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2024-12",
+      "revenue": 8413966.45,
+      "orders": 7443,
+      "profit": 5338188.15,
+      "refund_rate": 4.88,
+      "revenue_baseline": null,
+      "revenue_z": null,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-01",
+      "revenue": 6508173.35,
+      "orders": 5842,
+      "profit": 4095223.54,
+      "refund_rate": 4.57,
+      "revenue_baseline": null,
+      "revenue_z": null,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-02",
+      "revenue": 5332914.55,
+      "orders": 4690,
+      "profit": 3372434.94,
+      "refund_rate": 4.56,
+      "revenue_baseline": 8413966.45,
+      "revenue_z": -4.84,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-03",
+      "revenue": 6752697.05,
+      "orders": 6130,
+      "profit": 4268090.29,
+      "refund_rate": 4.88,
+      "revenue_baseline": 7461069.9,
+      "revenue_z": -1.5,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-04",
+      "revenue": 6950529.55,
+      "orders": 6199,
+      "profit": 4417044.12,
+      "refund_rate": 4.53,
+      "revenue_baseline": 6752697.05,
+      "revenue_z": -0.22,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-05",
+      "revenue": 7444821.85,
+      "orders": 6615,
+      "profit": 4704507.8,
+      "refund_rate": 4.34,
+      "revenue_baseline": 6851613.3,
+      "revenue_z": 0.34,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-06",
+      "revenue": 8609238.6,
+      "orders": 7718,
+      "profit": 5445859.96,
+      "refund_rate": 4.53,
+      "revenue_baseline": 6851613.3,
+      "revenue_z": 1.98,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-07",
+      "revenue": 7014500.35,
+      "orders": 6428,
+      "profit": 4423825.48,
+      "refund_rate": 4.76,
+      "revenue_baseline": 6851613.3,
+      "revenue_z": -0.27,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-08",
+      "revenue": 7508552.8,
+      "orders": 6855,
+      "profit": 4728252.45,
+      "refund_rate": 4.0,
+      "revenue_baseline": 6982514.95,
+      "revenue_z": 0.25,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-09",
+      "revenue": 7377998.6,
+      "orders": 6484,
+      "profit": 4686092.81,
+      "refund_rate": 4.36,
+      "revenue_baseline": 7229661.1,
+      "revenue_z": -0.29,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-10",
+      "revenue": 7967389.25,
+      "orders": 7121,
+      "profit": 5022232.05,
+      "refund_rate": 4.44,
+      "revenue_baseline": 7411410.22,
+      "revenue_z": 0.29,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-11",
+      "revenue": 9896338.0,
+      "orders": 9118,
+      "profit": 6120951.58,
+      "refund_rate": 4.86,
+      "revenue_baseline": 7476687.32,
+      "revenue_z": 2.92,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2025-12",
+      "revenue": 9037255.45,
+      "orders": 8042,
+      "profit": 5713650.34,
+      "refund_rate": 4.75,
+      "revenue_baseline": 7737971.02,
+      "revenue_z": 1.34,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-01",
+      "revenue": 7035598.35,
+      "orders": 6378,
+      "profit": 4419337.82,
+      "refund_rate": 4.64,
+      "revenue_baseline": 7737971.02,
+      "revenue_z": -1.49,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-02",
+      "revenue": 5530287.7,
+      "orders": 5114,
+      "profit": 3461187.62,
+      "refund_rate": 4.54,
+      "revenue_baseline": 7737971.02,
+      "revenue_z": -3.61,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-03",
+      "revenue": 6486323.35,
+      "orders": 5745,
+      "profit": 4089679.92,
+      "refund_rate": 4.37,
+      "revenue_baseline": 7672693.92,
+      "revenue_z": -2.17,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-04",
+      "revenue": 7375665.35,
+      "orders": 6774,
+      "profit": 4645429.02,
+      "refund_rate": 4.43,
+      "revenue_baseline": 7501493.8,
+      "revenue_z": -0.67,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-05",
+      "revenue": 7584766.9,
+      "orders": 7029,
+      "profit": 4763433.42,
+      "refund_rate": 9.49,
+      "revenue_baseline": 7205631.85,
+      "revenue_z": 0.04,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-06",
+      "revenue": 8998994.25,
+      "orders": 8319,
+      "profit": 5651337.22,
+      "refund_rate": 4.74,
+      "revenue_baseline": 7205631.85,
+      "revenue_z": 2.03,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-07",
+      "revenue": 7294689.95,
+      "orders": 6748,
+      "profit": 4558459.29,
+      "refund_rate": 4.28,
+      "revenue_baseline": 7205631.85,
+      "revenue_z": -0.37,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-08",
+      "revenue": 9084373.2,
+      "orders": 8336,
+      "profit": 5679477.12,
+      "refund_rate": 4.35,
+      "revenue_baseline": 7335177.65,
+      "revenue_z": 1.97,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-09",
+      "revenue": 7832427.85,
+      "orders": 7018,
+      "profit": 4923066.59,
+      "refund_rate": 4.59,
+      "revenue_baseline": 7480216.12,
+      "revenue_z": 0.0,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    },
+    {
+      "month": "2026-10",
+      "revenue": 8351894.55,
+      "orders": 7735,
+      "profit": 5240081.78,
+      "refund_rate": 4.62,
+      "revenue_baseline": 7708597.38,
+      "revenue_z": 0.41,
+      "is_anomaly": false,
+      "anomaly_dir": ""
+    }
+  ]
+}
