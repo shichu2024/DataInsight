@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "plugins": [
+    {
+      "name": "weekday_profile",
+      "title": "星期分布画像",
+      "description": "把日粒度数据映射到星期，计算各星期的均值与相对指数，定位周末效应。",
+      "params": [
+        {
+          "name": "time_column",
+          "label": "时间字段",
+          "type": "string",
+          "default": "",
+          "description": "留空自动识别 day/order_date/month"
+        },
+        {
+          "name": "value_column",
+          "label": "数值字段",
+          "type": "column",
+          "default": "revenue"
+        }
+      ],
+      "tags": [
+        "custom",
+        "seasonality",
+        "weekday"
+      ],
+      "output": "table",
+      "code": "df = df.copy()\ntime_col = params.get('time_column') or ''\nif time_col not in df.columns:\n    time_col = next((c for c in ['day', 'order_date', 'month', 'order_month'] if c in df.columns), None)\nif time_col is None:\n    raise ValueError('找不到时间字段，可用列：' + ', '.join(map(str, df.columns)))\nvalue_col = params.get('value_column') or 'revenue'\nif value_col not in df.columns:\n    value_col = next((c for c in df.columns if c != time_col), None)\nif value_col is None:\n    raise ValueError('找不到数值字段')\nnames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']\ndt = pd.to_datetime(df[time_col].astype(str), errors='coerce')\ndf['_weekday'] = dt.dt.dayofweek\nwork = df.dropna(subset=['_weekday']).copy()\nwork['_name'] = work['_weekday'].map(lambda i: names[int(i)])\nagg = work.groupby('_weekday').agg(name=('_name', 'first'), avg=(value_col, 'mean'), days=(value_col, 'size'))\nagg = agg.reset_index()\nmean_avg = float(agg['avg'].mean()) or 1.0\nagg['index_vs_mean'] = (agg['avg'] / mean_avg * 100).round(1)\nagg['avg'] = agg['avg'].round(2)\nresult = agg[['_weekday', 'name', 'avg', 'index_vs_mean', 'days']].rename(columns={'_weekday': 'weekday', 'name': 'weekday_name'})\nmetrics = {\n    'peak_weekday': str(agg.loc[agg['index_vs_mean'].idxmax(), 'name']),\n    'peak_index': float(agg['index_vs_mean'].max()),\n    'trough_weekday': str(agg.loc[agg['index_vs_mean'].idxmin(), 'name']),\n    'trough_index': float(agg['index_vs_mean'].min()),\n}\n"
+    },
+    {
+      "name": "concentration_hhi",
+      "title": "集中度 HHI / CR3",
+      "description": "计算维度结构的赫芬达尔指数与前三集中度，判断收入是否过度依赖头部。",
+      "params": [
+        {
+          "name": "dimension",
+          "label": "维度字段",
+          "type": "string",
+          "default": "category"
+        },
+        {
+          "name": "value_column",
+          "label": "数值字段",
+          "type": "column",
+          "default": "revenue"
+        }
+      ],
+      "tags": [
+        "custom",
+        "concentration",
+        "structure"
+      ],
+      "output": "table",
+      "code": "dim = params.get('dimension') or 'category'\nif dim not in df.columns:\n    dim = next((c for c in ['category', 'region', 'channel', 'segment'] if c in df.columns), None)\nif dim is None:\n    raise ValueError('找不到维度字段')\nvalue = params.get('value_column') or 'revenue'\nif value not in df.columns:\n    value = next((c for c in df.columns if c != dim), None)\nagg = df.groupby(dim)[value].sum().sort_values(ascending=False)\ntotal = float(agg.sum()) or 1.0\nshares = agg / total\nhhi = float((shares ** 2).sum() * 10000)\ncr3 = float(shares.head(3).sum() * 100)\nresult = pd.DataFrame([{\n    'dimension': dim,\n    'items': int(len(agg)),\n    'hhi': round(hhi, 1),\n    'cr3': round(cr3, 2),\n    'top_item': str(agg.index[0]),\n    'top_share': round(float(shares.iloc[0] * 100), 2),\n}])\nmetrics = {\n    'hhi': round(hhi, 1),\n    'cr3': round(cr3, 2),\n    'level': '高集中' if hhi >= 2500 else ('中等集中' if hhi >= 1500 else '较分散'),\n    'top_item': str(agg.index[0]),\n}\n"
+    }
+  ],
+  "updated_at": "2026-12-07T22:43:48+08:00"
+}
