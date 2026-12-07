@@ -1,0 +1,9 @@
+# DataInsight runtime
+# Python 3.11+ recommended. The DSH desktop runtime already ships these.
+pandas>=2.0
+numpy>=1.24
+python-pptx>=0.6.23
+PyYAML>=6.0
+
+# Optional: enables the Compute Engine Spark backend (local[*] or cluster).
+# pyspark>=3.5

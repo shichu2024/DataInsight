@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.reference/
+data/test_*
+data/pptx_slides*/
+data/*.png
+data/smoke_events.json
+data/_*
+data/*.db-shm
+data/*.db-wal
+data/pipeline_outputs/*
+!data/pipeline_outputs/.gitkeep
+data/pipeline_inputs/smoke_*.csv
+logs/
+
+data/insight_results/
+
+# Local reference inputs (not for distribution)
+pipeline-demo.yaml
+Datainsight工程实现-任务列表*
