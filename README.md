@@ -43,57 +43,31 @@ python app.py --port 8765
 要求 Python 3.11+，依赖 `pandas`、`numpy`、`python-pptx`、`PyYAML`。
 首次启动会自动生成 17 万行零售数仓（约 5 秒，生成一次后复用 `data/warehouse.db`），并补充 `device_kpi` / `alarm_events` 两个 NetOps 验证表。
 
-### 分层 Demo（OneQuery + Engine）
+### 逻辑 DAG 引擎与 DAG 工作台
 
-```powershell
-# 一键启动 OneQuery(8771) + Compute Engine(8772) + ChatBI(8765)
-python scripts/start_layers.py --with-app
-```
+启动应用后打开 <http://127.0.0.1:8765/dag.html>（左侧栏的「DAG 工作台」）。
 
-- OneQuery：本地 SQL/AI 算子、预估、source SQL 改写；
-- Engine：标准 Pipeline，安装 `pyspark` 后走 Spark `local[*]`/集群，否则本地 fallback；
-- ChatBI：`POST /api/layers/execute` 按 P1/P2/P3 路由。
+- 引擎：`dag_engine/`，独立的 Python 包，不引用应用代码。解析 DSL、按规则校验、画出字符 DAG 图、选择执行器（QE / Local / Spark）、逐个节点执行、写入结果存储。
+- 日志：应用启动时打印引擎的结构图和 5 个示例 DAG 的字符图；每次运行前打印这次运行的 DAG 图，运行中逐个节点更新状态。
+- 工作台：载入示例或直接编辑 DSL → 校验并看图 → 运行，图中的节点实时显示 未开始 / 执行中 / 成功 / 失败 / 未执行；运行后查看表格、图表和结论，下载 CSV，回看最近 50 次运行。
+- 一句话生成 DSL：输入问题（可选 context），由规划器生成 DSL，再交给引擎校验和运行。
+- 接口：`/api/dag/catalog`、`validate`、`graph`、`run`、`stream`、`plan`、`plan/run`、`runs`、`inputs`。
 
-详见 [docs/LAYERS_IMPLEMENTATION.md](docs/LAYERS_IMPLEMENTATION.md)。
-
-### 智能见解标准插件
-
-- source：`sql_source`、`api_source`、`file_source`、`result_source`；
-- analysis：异常/趋势/阈值/贡献/预测/质量、主动扫描、时段对比、关联、极值、下钻、归因、Python 插件；
-- sink：table / file（CSV/JSON/Parquet + schema）；
-- 规划：`POST /api/insight/plan`，自动推断 source、≤5 子任务、标准 DAG；
-- 执行：`POST /api/insight/run`，返回结果、证据、置信度总结与文件；
-- 验证数据：`device_kpi`（8,640 行）、`alarm_events`（62 行）。
+详见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md) 和 [dag_engine/README.md](dag_engine/README.md)。
 
 ### DSH 插件
 
 工程内 `dsh-plugin/` 已作为 Host bundle 接入当前 DSH profile：
 
 ```text
-datainsight_layers_health
-datainsight_insight_plan
-datainsight_insight_run
-datainsight_insight_status
+datainsight_dag_catalog
+datainsight_dag_plan
+datainsight_dag_plan_run
+datainsight_dag_run
+datainsight_dag_run_status
 ```
 
 详见 [docs/DSH_INTEGRATION.md](docs/DSH_INTEGRATION.md)。
-
-### 逻辑 DAG YAML
-
-参考 `pipeline-demo.yaml` 的 stage/port/schema/connection，逻辑 DAG 支持 YAML v2：
-
-```powershell
-python scripts/validate_logical_dag.py logical-dag-demo.yaml
-python scripts/validate_logical_dag.py logical-dag-demo.yaml --canonical
-```
-
-- `logical-dag-demo.yaml`：示例；
-- `layered/yaml_dag.py`：校验/转换；
-- `/api/insight/dag/validate`、`/api/insight/dag/compile`；
-- `/api/layers/execute` 接受 `dag_yaml`；
-- v1 JSON 继续兼容。
-
-详见 [docs/LOGICAL_DAG_YAML.md](docs/LOGICAL_DAG_YAML.md)。
 
 ### 体验路径
 
@@ -129,16 +103,15 @@ http://127.0.0.1:8765/?ask=分析近24个月GMV的异常与趋势，并生成PPT
 | 动态算力路由 | 扫描行数 ≥ 120,000 自动下推 Mock Spark，展示 Scan/Aggregate/Shuffle/Collect |
 | 智能报告 | 汇总 → 7 页叙事设计（模型生成标题）→ 原生 PPTX → 校验；复用 ppt-master 设计规范 |
 | 公共能力 | 三个 Agent 共享知识检索、表列检索、查询网关与指标口径 |
-| 分层落地设计 | ChatBI 调度 + 三路径（OneQuery AI / Pipeline / Local Skill）；逻辑 DAG；元数据本体；NetOps 场景（见 docs） |
-| 分层 Demo 实现 | OneQuery 本地 SQL+AI、Engine Spark/本地、ChatBI 三路径 API |
-| **标准 source 插件** | SQL、REST API（JSON 拍平）、文件（CSV/JSON/Parquet）、结果集 |
-| **标准分析算子** | 异常/趋势/阈值/贡献/预测/质量、主动扫描、时段对比、关联、记录极值、下钻、归因、Python |
-| **file sink** | CSV/JSON/Parquet + schema sidecar，写入 `data/insight_results/` |
-| **任务规划** | source 推断、复杂度 L0–L4、≤5 原子子任务、标准 DAG、校验 |
-| **洞察总结** | 结论 + 证据 + 置信度，确定性生成，不虚构数字 |
+| **逻辑 DAG 引擎** | 独立的 `dag_engine/`：DSL 解析、规则校验、字符 DAG 图、执行器路由（QE / Local / Spark）、事件流、结果存储 |
+| **DAG 工作台** | 编辑或载入 DSL、校验并看图、实时查看节点状态、查看和下载输出、回看运行记录 |
+| **DAG 接口** | `/api/dag/*`：目录、校验、画图、运行、实时推送、规划、运行记录、输出下载、保存输入 |
+| **数据源节点** | sql（数仓）、api（白名单内的接口）、file（允许目录内的 CSV/JSON/JSONL/Parquet） |
+| **内置算子** | `filter_sort`、`groupby_agg`、`missing_values`、`summary_stats`；算子可以登记扩展 |
+| **任务规划** | 从问题推断数据源、识别分析步骤（≤5 个）、生成可被引擎校验的 DSL |
+| **洞察总结** | 结论 + 证据 + 置信度，只根据运行结果生成，不虚构数字 |
 | **NetOps 验证数据** | `device_kpi` 8,640 行、`alarm_events` 62 行 |
-| **DSH 插件** | Host bundle，4 个 tool：health/plan/run/status |
-| **逻辑 DAG YAML v2** | 参考物理 Pipeline：stage/port/schema/connection、逻辑数据集、校验/转换/API/CLI；兼容 v1 JSON |
+| **DSH 插件** | Host bundle，5 个 tool：catalog / plan / plan_run / run / run_status |
 | Agent Loop | Plan → Act（skill）→ Observe（artifact）→ Reflect（结论） |
 | Skill/Subagent 注册 | Python 装饰器注册表 + Agent 注册表，可插拔扩展 |
 | 让大模型推理 | 规划、pipeline 编排与洞察综合可调用模型；不可用时自动回退本地规则 |
@@ -231,7 +204,7 @@ warehouse_sql(monthly) ─┬─ rolling_stats ─┐
 
 详细说明见 [docs/PIPELINE.md](docs/PIPELINE.md)。
 
-生产分层（ChatBI / OneQuery / Compute Engine）见 [docs/LAYERED_ARCHITECTURE.md](docs/LAYERED_ARCHITECTURE.md)，ChatBI 逻辑 DAG 与 Python 插件契约见 [docs/LOGICAL_PIPELINE.md](docs/LOGICAL_PIPELINE.md)，YAML v2 设计见 [docs/LOGICAL_DAG_YAML.md](docs/LOGICAL_DAG_YAML.md)，三路径调度见 [docs/EXECUTION_ROUTING.md](docs/EXECUTION_ROUTING.md)，分层 Demo 实现见 [docs/LAYERS_IMPLEMENTATION.md](docs/LAYERS_IMPLEMENTATION.md)，DSH 集成见 [docs/DSH_INTEGRATION.md](docs/DSH_INTEGRATION.md)，需求分析见 [docs/INSIGHT_REQUIREMENTS.md](docs/INSIGHT_REQUIREMENTS.md)，后续任务清单见 [docs/PRODUCT_BACKLOG_20261118.md](docs/PRODUCT_BACKLOG_20261118.md)，结果集复用见 [docs/RESULT_INSIGHT.md](docs/RESULT_INSIGHT.md)，指标关系与根因见 [docs/METRIC_RELATIONS.md](docs/METRIC_RELATIONS.md)，元数据本体见 [docs/METADATA_ONTOLOGY.md](docs/METADATA_ONTOLOGY.md)，任务拆分见 [docs/TASK_PLANNING.md](docs/TASK_PLANNING.md)，网络运维场景见 [docs/NETOPS_SCENARIOS.md](docs/NETOPS_SCENARIOS.md)，任务板见 [docs/spike_board.csv](docs/spike_board.csv)。
+逻辑 DAG 引擎的接入方式见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)，DSH 集成见 [docs/DSH_INTEGRATION.md](docs/DSH_INTEGRATION.md)，需求分析见 [docs/INSIGHT_REQUIREMENTS.md](docs/INSIGHT_REQUIREMENTS.md)，后续任务清单见 [docs/PRODUCT_BACKLOG_20261118.md](docs/PRODUCT_BACKLOG_20261118.md)，结果集复用见 [docs/RESULT_INSIGHT.md](docs/RESULT_INSIGHT.md)，指标关系与根因见 [docs/METRIC_RELATIONS.md](docs/METRIC_RELATIONS.md)，元数据本体见 [docs/METADATA_ONTOLOGY.md](docs/METADATA_ONTOLOGY.md)，任务拆分见 [docs/TASK_PLANNING.md](docs/TASK_PLANNING.md)，网络运维场景见 [docs/NETOPS_SCENARIOS.md](docs/NETOPS_SCENARIOS.md)，任务板见 [docs/spike_board.csv](docs/spike_board.csv)。早期的分层实现文档保留在 [docs/archive/](docs/archive/)。
 
 - **异常检测**：同星期基线残差 + MAD 稳健 Z-score + IQR 交叉验证；另做连续 3 天、低于 28 天中位数 32% 的水平偏移检测。
 - **趋势分析**：最小二乘、同比、年化趋势、动量、季节指数。
@@ -421,22 +394,19 @@ def my_operator(ctx, args):
 
 ```text
 app.py                  HTTP / NDJSON / routes
-logical-dag-demo.yaml   逻辑 DAG YAML v2 示例
-layered/                逻辑 DAG→Pipeline、共享算子、ChatBI 三路径路由
-onequery/               OneQuery 本地服务（SQL/AI 算子、预估、改写）
-compute_engine/         Compute Engine（PySpark/spark-submit/本地 fallback）
-dsh-plugin/             DSH Host bundle（health/plan/run/status tools）
-agent/                  loop, context, orchestrator, NLU, 自适应计划, DSH 配置, LLM edge
+dag_engine/             逻辑 DAG 引擎（DSL、校验、字符图、路由、执行器、算子、示例）
+dsh-plugin/             DSH Host bundle（catalog / plan / plan_run / run / run_status tools）
+agent/                  loop, context, orchestrator, NLU, 自适应计划, 规划器, 总结, DSH 配置, LLM edge
 agents/                 Query / Insight / Report subagents
 pipeline/               插件模型、注册表、引擎、设计器、读取/算子/Python/写出
 skills/                 registry + shared + analytics + planning + pipeline + report + ppt engine
-server/                 warehouse, SQLite store, BM25 knowledge, schema catalog, logging
+server/                 warehouse, SQLite store, BM25 knowledge, schema catalog, logging, dag_api / dag_service
 knowledge/              9 篇指标/字典/规则/playbook/pipeline
-web/                    vanilla JS SPA, SVG charts, markdown renderer
+web/                    vanilla JS SPA, SVG charts, markdown renderer, DAG 工作台（dag.html）
 scripts/                seed warehouse, seed demo history, smoke tests
 scripts/dev/            CDP / DOM / 几何验证工具
-docs/                   architecture, pipeline, screenshots
-data/                   warehouse.db, app.db, reports/, pipeline_outputs/
+docs/                   architecture, pipeline, screenshots；archive/ 是早期的分层实现文档
+data/                   warehouse.db, app.db, reports/, pipeline_outputs/, dag_outputs/, dag_inputs/
 logs/                   datainsight.log（滚动日志）
 ```
 
@@ -455,20 +425,17 @@ python scripts/smoke_intent.py
 # LLM NL2SQL（含非法 SQL 回退）验证
 python scripts/smoke_nl2sql.py
 
-# 全链路 LLM 验证（意图 → 计划 → NL2SQL → Pipeline → 报告）
+# 全链路 LLM 验证（意图 → 计划 → NL2SQL → 逻辑 DAG → 报告）
 python scripts/smoke_llm_chain.py
 
-# 分层服务（OneQuery + Engine + ChatBI P1/P2/P3）
-python scripts/smoke_layers.py
+# 逻辑 DAG 引擎和应用层的单元测试、接口测试（引擎 + 应用）
+python -m pytest -q
 
-# spark-submit 提交契约（无 Spark 环境也可验证）
-python scripts/smoke_spark_submit.py
+# DAG 工作台的浏览器测试（需要 Playwright；模块位置通过 PLAYWRIGHT_MODULE 指定）
+node tests/e2e/dag_page.mjs
 
-# 标准 source / 算子 / file sink / 规划器
-python scripts/smoke_insight_sources.py
-
-# 逻辑 DAG YAML v2
-python scripts/smoke_logical_yaml.py
+# 聊天界面里智能见解的浏览器测试：DAG 卡片实时显示节点状态
+node tests/e2e/chat_insight.mjs
 
 # DSH 插件工具（Node 24）
 node scripts/dev/test_dsh_plugin.mjs

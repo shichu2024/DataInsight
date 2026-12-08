@@ -6,7 +6,7 @@
 | 日期 | 2026-11-12 |
 | 所属层 | 共享支撑（支撑 ChatBI / OneQuery / Compute Engine） |
 | 状态 | 目标设计 |
-| 关联文档 | [DESIGN.md](../DESIGN.md)、[LOGICAL_PIPELINE.md](LOGICAL_PIPELINE.md)、[LAYERED_ARCHITECTURE.md](LAYERED_ARCHITECTURE.md) |
+| 关联文档 | [DESIGN.md](../DESIGN.md)、[LOGICAL_PIPELINE.md](LOGICAL_PIPELINE.md)、[archive/LAYERED_ARCHITECTURE.md](archive/LAYERED_ARCHITECTURE.md) |
 
 ---
 

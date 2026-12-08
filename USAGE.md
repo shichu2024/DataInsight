@@ -941,7 +941,7 @@ if os.environ.get("DATAINSIGHT_QUERY_BACKEND") == "http":
 
 ### 6.7 Pipeline 插件扩展
 
-智能见解 Agent 现在会生成并执行一条插件任务流。扩展点全部在 `pipeline/` 目录。
+智能见解 Agent 的分析由逻辑 DAG 引擎执行，新增分析方法的做法是登记一个算子（见 `docs/DAG_ENGINE.md` 的 4.1 节）。`pipeline/` 目录里的插件任务流是旧实现，见解 Agent 已不再使用，`/api/pipeline/*` 仍然可用，是否下线待定。
 
 #### 6.7.1 查看现有插件
 

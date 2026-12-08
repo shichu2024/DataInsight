@@ -150,7 +150,7 @@ Source：读取数据 -> analysis：产品标准分析插件 ->  sink：写入�
 平台支持见解分析任务关键技术点
 1、 【高】任务规划和拆分：question→ task plan 
 2、 【高】任务生成：task plan -> DAG
-3、 【高】任务执行：数据规模动态路由及3类引擎执行（local、onequery、compute）
+3、 【高】任务执行：数据规模动态路由及3类引擎执行（local、onequery、compute）——2026-12-08 已由逻辑 DAG 引擎实现：QE / Local / Spark，见 [DAG_ENGINE.md](DAG_ENGINE.md)
 4、【高】数据源SQL分域和物理数据集改写
 5、【高】任务执行（右侧生成，左侧执行）
 1） gauss -> SQL -> 分析算子(python) -> gauss

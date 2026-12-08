@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0 |
-| 日期 | 2026-11-18 |
-| 对应架构 | [DESIGN.md v3.2](../DESIGN.md) |
+| 文档版本 | v1.1 |
+| 日期 | 2026-12-08 |
+| 对应架构 | [DESIGN.md](../DESIGN.md)、[DAG_ENGINE.md](DAG_ENGINE.md) |
 | 插件包 | `dsh-plugin/` |
 | 状态 | 已安装到当前 DSH profile（`@local/datainsight-chatbi@1.0.0`） |
 
@@ -14,20 +14,19 @@
 
 把 DataInsight 作为 DSH 的 Host 插件接入，让 Harness Agent 可以直接：
 
-1. 检查 ChatBI / OneQuery / Compute Engine 状态；
-2. 规划智能见解任务（source 推断、≤5 子任务、标准 DAG）；
-3. 执行并返回结果、证据、总结与文件；
-4. 查询长任务状态。
+1. 读取逻辑 DAG 引擎的目录（算子、逻辑表、执行器、校验规则、示例）；
+2. 把一句话的问题规划成逻辑 DAG，只规划不执行；
+3. 规划并执行，返回结果、总结（结论、证据、置信度）和字符 DAG 图；
+4. 直接执行一份写好的 DSL；
+5. 查询一次运行的结果。
 
-原有运行方式保持不变：
+只需要启动应用：
 
 ```powershell
 python app.py --port 8765
-python -m onequery.service --port 8771
-python -m compute_engine.service --port 8772
 ```
 
-插件只调用 ChatBI HTTP API，不直接访问 SQLite。
+插件只调用应用的 `/api/dag/*` 接口，不直接访问 SQLite。接口说明见 [DAG_ENGINE.md](DAG_ENGINE.md)。
 
 ---
 
@@ -82,14 +81,15 @@ application: applied
 warnings: []
 ```
 
-安装后可看到 4 个工具：
+安装后可看到 5 个工具：
 
 | Tool | 作用 |
 |---|---|
-| `datainsight_layers_health` | ChatBI/OneQuery/Engine 健康 |
-| `datainsight_insight_plan` | 规划，不执行 |
-| `datainsight_insight_run` | 规划 + 执行 + 总结 |
-| `datainsight_insight_status` | 任务状态 |
+| `datainsight_dag_catalog` | 引擎目录：算子、逻辑表、执行器、校验规则、示例 |
+| `datainsight_dag_plan` | 规划，不执行；返回规划、违规项和选中的执行器 |
+| `datainsight_dag_plan_run` | 规划 + 执行 + 总结 |
+| `datainsight_dag_run` | 执行一份 DSL（JSON 对象），可带名称 |
+| `datainsight_dag_run_status` | 一次运行的结果 |
 
 ---
 
@@ -97,7 +97,7 @@ warnings: []
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
-| `baseUrl` | `http://127.0.0.1:8765` | ChatBI 地址 |
+| `baseUrl` | `http://127.0.0.1:8765` | 应用地址 |
 | `DATAINSIGHT_BASE_URL` | 同上 | 环境变量覆盖 |
 
 插件只依赖 Node 内置 `fetch`，不引入运行时依赖。
@@ -109,67 +109,64 @@ warnings: []
 ### 5.1 规划
 
 ```text
-datainsight_insight_plan(
-  question="巡检扫描 SW-01 的流量异常、极值和同环比变化，定位根因",
+datainsight_dag_plan(
+  question="巡检设备指标的异常和趋势，找出最高的",
   context={
-    "sql": "SELECT ts, device_id, site, region, metric, value FROM device_kpi WHERE metric='in_bps'",
+    "table": "device_kpi",
     "value_column": "value",
     "time_column": "ts",
-    "dimension": "device_id"
+    "dimension": "device_id",
+    "filters": [{"name": "metric", "operator": "eq", "values": ["in_bps"]}]
   }
+)
+```
+
+返回 `plan`（`source`、`level`、`steps`、`dsl`、`validation`）和引擎的 `check`（`ok`、`violations`、`graph`、`route`）。
+
+### 5.2 规划并执行
+
+```text
+datainsight_dag_plan_run(
+  question="按地区统计销售额并找出最高的地区",
+  webhook="http://127.0.0.1:9000/hook"
 )
 ```
 
 返回：
 
-- `source.type = sql`
-- `level = L3`
-- `subtasks = [proactive_scan, anomaly_detect, trend_analyze, period_compare, record_extremes]`
-- `dag`：source → analysis* → file sink
-- `execution_path = P1`
+```text
+plan      规划结果
+check     引擎的校验和路由结论
+result    运行结果：run_id、status、route（engine）、outputs、error
+summary   headline、findings、evidence、recommendations、confidence、execution
+pushed    推送结果；没有给 webhook 时为空
+```
 
-### 5.2 执行
+### 5.3 执行一份 DSL
 
 ```text
-datainsight_insight_run(
-  question="分析 SW-01 今天上午流量异常的原因和影响",
-  context={...}
+datainsight_dag_run(
+  name="按渠道汇总",
+  dsl={
+    "取数": [{"id": "sales", "type": "sql", "params": {"table": "retail_sales", "columns": ["channel", "revenue"]}}],
+    "分析": [{"id": "by_channel", "type": "python", "operator": "groupby_agg", "inputs": [{"ref": "${sales}"}],
+              "params": {"group_by": ["channel"], "aggs": {"revenue": "sum"}}},
+             {"id": "out", "type": "sink", "outputs": ["data"], "inputs": [{"ref": "${by_channel}"}]}]
+  }
 )
 ```
 
-返回：
-
-```json
-{
-  "path": "P1",
-  "status": "SUCCEEDED",
-  "rows": [],
-  "stages": {},
-  "files": [{"filename": "insight_result.csv", "path": "..."}],
-  "summary": {
-    "headline": "L3 分析完成...",
-    "findings": [],
-    "evidence": [],
-    "confidence": 0.85
-  }
-}
-```
-
-### 5.3 状态
+### 5.4 查询运行结果
 
 ```text
-datainsight_insight_status(job_id="p2_xxx")
+datainsight_dag_run_status(run_id="run_20261208_194242_18724_2")
 ```
-
-P2 异步任务提交时返回 `status=QUEUED/RUNNING` 与占位 summary；进入终态后，status 工具会返回基于真实结果生成的 summary。
-
----
 
 ## 6. 认证与安全
 
 - 当前 ChatBI 无鉴权，插件按本机回环地址调用；生产需在 `baseUrl` 前接入网关/Token。
-- 插件不读取本地数据库、不执行本地代码；所有执行在 ChatBI/OneQuery/Engine。
-- SQL/file 路径权限由 ChatBI/OneQuery 校验；file source 限制在 `data/`。
+- 插件不读取本地数据库、不执行本地代码；所有执行在应用和逻辑 DAG 引擎。
+- file 节点只能读取应用数据目录下 `dag_inputs/`、`pipeline_inputs/`、`demo/` 中的文件，api 节点只能访问 `/api/demo/` 开头的接口，由引擎校验。
 - 工具输出包含任务结果，DSH 会话日志可能记录；敏感数据场景需配置脱敏。
 
 ---
@@ -178,7 +175,8 @@ P2 异步任务提交时返回 `status=QUEUED/RUNNING` 与占位 summary；进�
 
 ```powershell
 # 1. 服务
-Invoke-RestMethod http://127.0.0.1:8765/api/layers/health
+Invoke-RestMethod http://127.0.0.1:8765/api/health
+Invoke-RestMethod http://127.0.0.1:8765/api/dag/catalog
 
 # 2. 插件工具
 node scripts/dev/test_dsh_plugin.mjs
@@ -189,16 +187,16 @@ node scripts/dev/test_dsh_plugin.mjs
 
 已通过：
 
-- 4 个工具注册；
-- health/plan/run 实调用；
-- run 返回 `P1 SUCCEEDED`、summary、file。
+- 5 个工具注册；
+- catalog / plan / plan_run / run / run_status 实调用；
+- plan_run 返回 `succeeded`、summary、字符 DAG 图。
 
 ---
 
 ## 8. 已知限制
 
 1. 插件未提供专用 UI 面板，使用 DSH 通用 tool card；
-2. 无流式进度；长任务通过 job_id 轮询；
+2. 插件工具没有流式进度；界面上的 DAG 工作台可以实时看到节点状态；
 3. ChatBI 无鉴权，仅适合本机 Demo；
-4. 插件调用依赖 ChatBI/OneQuery/Engine 已启动；
-5. 结果文件在 `data/insight_results/`，未接对象存储。
+4. 插件调用依赖应用已启动；
+5. 运行记录保存在应用的内存中（最近 50 次），输出文件在 `data/dag_outputs/`，未接对象存储。

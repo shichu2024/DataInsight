@@ -1,5 +1,7 @@
 # ChatBI 任务理解、拆分与控制点设计
 
+> **2026-12-08 更新。** 本文是逻辑 DAG 的早期设计；其中提到的 `layered/yaml_dag.py`、`/api/insight/*`、OneQuery 三路径等实现已移除，由逻辑 DAG 引擎 `dag_engine/` 实现，当前的 DSL、接口和规划方式见 [DAG_ENGINE.md](DAG_ENGINE.md) 和 [dag_engine/README.md](../dag_engine/README.md)。其余内容保留作为设计记录。
+
 | 项目 | 内容 |
 |---|---|
 | 文档版本 | v1.0 |
@@ -115,7 +117,7 @@ complexity = 2*datasets + 2*metrics + 1*dimensions + 2*operator_depth
 }
 ```
 
-`execution.path`：P1=OneQuery SQL+AI（≤2W、范围内）；P2=Pipeline→Engine（大规模/任意 Python）；P3=Local Skill（已有结果）。路由规则见 [EXECUTION_ROUTING.md](EXECUTION_ROUTING.md)。
+`execution.path`：P1=OneQuery SQL+AI（≤2W、范围内）；P2=Pipeline→Engine（大规模/任意 Python）；P3=Local Skill（已有结果）。路由规则见 [archive/EXECUTION_ROUTING.md](archive/EXECUTION_ROUTING.md)。
 
 ### 3.4 拆分质量检查
 
@@ -368,7 +370,7 @@ score = 0.35*时间一致性 + 0.25*影响覆盖 + 0.20*规则匹配
 | 标准 DAG | `build_dag`：source → analysis* → file sink；ID/依赖/环校验 |
 | 执行路径 | result→P3；API/file→P1；SQL 默认 P1，大规模关键词→P2 |
 | 预算/控制 | `period_days`、`top_n`、`threshold`、`window` 参数；任务超时由 OneQuery/Engine 控制 |
-| 输出 | `/api/insight/plan`、`/api/insight/run`；summary 带证据/置信度 |
+| 输出 | `/api/dag/plan`、`/api/dag/plan/run`（早期为 `/api/insight/plan`、`/api/insight/run`）；summary 带证据/置信度 |
 
 当前边界：
 

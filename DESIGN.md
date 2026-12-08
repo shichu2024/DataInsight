@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v3.3 |
-| 日期 | 2026-11-27 |
+| 文档版本 | v3.4 |
+| 日期 | 2026-12-08 |
 | 状态 | 目标架构设计（Demo v1.7） |
 | 代码位置 | `DataInsight` |
 | 运行地址 | `http://127.0.0.1:8765`（Demo） |
 | 读者 | 产品、架构、ChatBI/查询平台/计算引擎研发、SRE、安全 |
-| 关联文档 | [LAYERED_ARCHITECTURE.md](docs/LAYERED_ARCHITECTURE.md)、[LOGICAL_PIPELINE.md](docs/LOGICAL_PIPELINE.md) |
+| 关联文档 | [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)（逻辑 DAG 引擎的应用接入）、[dag_engine/README.md](dag_engine/README.md)（引擎设计）、[docs/LOGICAL_PIPELINE.md](docs/LOGICAL_PIPELINE.md) |
 
 ### 版本历史
 
@@ -27,6 +27,7 @@
 | **v3.1** | **2026-11-13** | 分层 Demo 实现：OneQuery 本地查询/改写、Engine Spark/本地 fallback、ChatBI 三路径 API |
 | **v3.2** | **2026-11-18** | 标准 source（API/SQL/file）与 file sink；主动扫描/时段对比/关联/极值/下钻/归因算子；任务规划与 ≤5 子任务标准 DAG；NetOps 验证数据；DSH Host 插件 |
 | **v3.3** | **2026-11-27** | 逻辑 DAG YAML v2：参考物理 Pipeline 的 stage/port/schema/connection，新增 YAML 校验/转换/CLI/API；保持 v1 JSON 兼容 |
+| **v3.4** | **2026-12-08** | 通用逻辑 DAG 引擎 `dag_engine/`（SDD 流程实现）：DSL 解析、规则校验、字符 DAG 图、QE / Local / Spark 执行器路由、事件流；应用通过 `/api/dag/*` 和 DAG 工作台接入；移除 v3.1–v3.3 的分层 Demo 实现（`layered/`、`onequery/`、`compute_engine/`） |
 
 > v1.x 描述的是单服务 Demo 的实现；v2.x 描述生产落地目标架构。Demo 能力与目标层的映射见第 12 章。
 
@@ -643,7 +644,7 @@ ChatBI 的 Execution Orchestrator 负责把逻辑 DAG 路由到三条执行路�
 - 三路径结果一致性要求误差 <0.1%；
 - 长任务统一状态机：CREATED → VALIDATED → ROUTED → SUBMITTED → RUNNING → SUCCEEDED/FAILED/CANCELLED/TIMEOUT；支持重试、取消、断线恢复、升级。
 
-完整路由、接口契约、失败升级与穿刺见 [docs/EXECUTION_ROUTING.md](docs/EXECUTION_ROUTING.md)。
+完整路由、接口契约、失败升级与穿刺见 [docs/archive/EXECUTION_ROUTING.md](docs/archive/EXECUTION_ROUTING.md)。
 
 ---
 
@@ -1156,7 +1157,7 @@ Alarm / Change 关联到 Device/Port/Link
 
 ## 15. 关键技术穿刺摘要
 
-完整任务板见 [docs/spike_board.csv](docs/spike_board.csv)，分层方案与依赖见 [docs/LAYERED_ARCHITECTURE.md](docs/LAYERED_ARCHITECTURE.md)。
+完整任务板见 [docs/spike_board.csv](docs/spike_board.csv)，分层方案与依赖见 [docs/archive/LAYERED_ARCHITECTURE.md](docs/archive/LAYERED_ARCHITECTURE.md)。
 
 | 组 | 数量 | 人日 | P0 人日 | 说明 |
 |---|---|---|---|---|
@@ -1194,82 +1195,25 @@ P1：Q-15（算子一致性）、X-06（跨路径一致性）、R-03（多结果
 
 ---
 
-## 16. 分层 Demo 实现（v3.2）
+## 16. 逻辑 DAG 引擎（v3.4）
 
-当前仓库已提供可运行实现：
+v3.1–v3.3 的分层 Demo（`layered/`、`onequery/`、`compute_engine/`、`/api/layers/*`、`/api/insight/*`）已经移除，
+由通用的逻辑 DAG 引擎接替。引擎用 SDD 流程实现，设计文档在 `dag_engine/sdd/`，说明见 [dag_engine/README.md](dag_engine/README.md)。
 
-| 层 | 实现 | 运行 |
+| 部分 | 位置 | 说明 |
 |---|---|---|
-| OneQuery | `onequery/service.py`：本地 SQL/AI 算子、estimate、pipeline rewrite | `python -m onequery.service --port 8771` |
-| Engine | `compute_engine/service.py`：标准 Pipeline；PySpark 可用时 Spark，否则 local fallback | `python -m compute_engine.service --port 8772` |
-| ChatBI | `layered/router.py` + `/api/layers/*`：P1/P2/P3 路由、任务状态 | `python app.py` |
-| 规划 | `agent/insight_planner.py`：source 推断、复杂度、≤5 子任务、标准 DAG | `/api/insight/plan` |
-| 总结 | `agent/insight_summarizer.py`：结论/证据/置信度 | `/api/insight/run` |
-| 共享 | `layered/`：DAG→Pipeline、算子、source/file 执行器 | — |
-| 一键启动 | `scripts/start_layers.py [--with-app]` | — |
-| DSH | `dsh-plugin/` Host bundle：4 个 tool | Plugin Manager 安装 |
+| 引擎 | `dag_engine/` | 独立的 Python 包，不引用应用代码。DSL → 解析 → 规则校验 → 字符 DAG 图 → 选择执行器 → 逐个节点执行 → 结果存储 |
+| 执行器 | `dag_engine/executors/` | QE（单表 sql、sink）、Local（全部节点）、Spark（全部节点、pipeline 子任务）。按能力过滤，再按数据规模和优先级选择 |
+| 外部组件 | `dag_engine/clients/` | QE、接口服务、文件读取、结果存储、pipelinemgr 都是接口，当前用本地替身（SQLite 数仓、本地目录、进程内执行） |
+| 应用接入 | `server/dag_service.py`、`server/dag_api.py` | 按应用的配置生成引擎；`/api/dag/*` 提供目录、校验、画图、运行、实时推送、规划、运行记录、输出下载、保存输入 |
+| 界面 | `web/dag.html`、`web/js/dag.js` | DAG 工作台：编辑 DSL、校验并看图、实时查看节点状态、查看和下载输出、回看运行记录 |
+| 规划 | `agent/insight_planner.py` | 一句话的问题 → 数据源、分析步骤、可被引擎校验的 DSL |
+| 总结 | `agent/insight_summarizer.py` | 根据运行结果生成结论、证据、置信度 |
+| DSH | `dsh-plugin/` Host bundle | 5 个 tool：catalog / plan / plan_run / run / run_status |
 
-### 16.1 标准 source / analysis / sink
+日志在引擎初始化时打印结构图，应用启动时打印示例 DAG 的字符图，每次运行前打印这次的 DAG 图。
 
-| 类别 | 实现 |
-|---|---|
-| source | `sql_source`、`api_source`（REST JSON 拍平）、`file_source`（CSV/JSON/Parquet）、`result_source` |
-| analysis | filter/project/join/aggregate/window/union/sort/limit；异常/趋势/阈值/贡献/预测/质量；主动扫描、时段对比、关联、记录极值、下钻、归因、Python 插件 |
-| sink | table、file（CSV/JSON/Parquet + schema sidecar） |
-
-新增 NetOps 验证数据：`device_kpi`（8,640 行，5 分钟粒度）、`alarm_events`（62 行）。
-
-### 16.2 API
-
-- `GET /api/layers/health`：查看 OneQuery/Engine 状态；
-- `POST /api/layers/execute`：提交逻辑 DAG（可带 `security_context`/`result_rows`）；
-- `GET /api/layers/jobs/{id}`：长任务状态；
-- `POST /api/insight/plan`：规划（source 推断、复杂度、≤5 子任务、DAG、校验）；
-- `POST /api/insight/run`：规划 + 执行 + 证据化总结；
-- `POST /api/insight/results`：把问数/Skill 结果保存成文件，供 file source 二次分析；
-- `GET /api/insight/jobs/{id}`：任务状态。
-
-### 16.3 DSH 集成
-
-`dsh-plugin/` 是 Host bundle，注册：
-
-- `datainsight_layers_health`
-- `datainsight_insight_plan`
-- `datainsight_insight_run`
-- `datainsight_insight_status`
-
-只调用 ChatBI HTTP API，保留 `python app.py` 运行方式；安装后 DSH Agent 可直接调度。
-
-### 16.4 明确限制
-
-- OneQuery 只支持本地 SQLite，未接 HDFS/StarRocks；
-- 改写为演示级 `row_filter/domains`，未接策略中心/AST；
-- P3 结果集为请求内联，未接持久化 Result Catalog；
-- API source 无鉴权重试；file 路径限制在 `data/`；
-- Engine Spark 路径仍由驱动端读 SQLite；
-- `factor_attribution` 是维度贡献分解，不是因果推断；`metric_tree` 当前为别名；
-- 主动扫描为算子 + 脚本/Webhook，未接统一调度中心；
-- 任务状态在内存，重启丢失。
-
-### 16.5 逻辑 DAG YAML v2
-
-参考 `pipeline-demo.yaml` 的 stage/port/schema/connection 结构，新增：
-
-- 顶层 `apiVersion/kind/metadata/spec`；
-- `spec.stages[]` + `operator` + `inputs/outputs` 端口 + schema；
-- `spec.connections[]` 显式端口级边，支持多输入/多输出；
-- `spec.datasets[]` 逻辑模型引用；
-- `spec.configs/security` 与物理无关的执行/策略配置；
-- YAML → canonical JSON 转换器 `layered/yaml_dag.py`；
-- `/api/insight/dag/validate`、`/api/insight/dag/compile`；
-- CLI `python scripts/validate_logical_dag.py logical-dag-demo.yaml`；
-- v1 JSON 继续兼容，物理键被拒绝。
-
-端口路由已建模；多输出端口（如 ALERT normal/alert）当前共享同一 DataFrame，分支执行后续实现。
-
-完整规范见 [docs/LOGICAL_DAG_YAML.md](docs/LOGICAL_DAG_YAML.md)。
-
-完整运行方式、接口示例、验证与限制见 [docs/LAYERS_IMPLEMENTATION.md](docs/LAYERS_IMPLEMENTATION.md)。
+接口、DSL 速查和验证方式见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)。早期的分层实现文档移到了 `docs/archive/`。
 
 ---
 
@@ -1290,17 +1234,19 @@ P1：Q-15（算子一致性）、X-06（跨路径一致性）、R-03（多结果
 | 文档 | 内容 |
 |---|---|
 | [docs/LOGICAL_PIPELINE.md](docs/LOGICAL_PIPELINE.md) | 逻辑 DAG 规范、标准 source/analysis/sink/python 插件契约 |
-| [docs/EXECUTION_ROUTING.md](docs/EXECUTION_ROUTING.md) | 三路径调度、DAG→Pipeline、Local Skill、长任务 |
-| [docs/LAYERS_IMPLEMENTATION.md](docs/LAYERS_IMPLEMENTATION.md) | 分层 Demo 运行、接口、验证与限制 |
+| [docs/archive/EXECUTION_ROUTING.md](docs/archive/EXECUTION_ROUTING.md) | 三路径调度、DAG→Pipeline、Local Skill、长任务（已归档） |
+| [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md) | 逻辑 DAG 引擎的应用接入：组成、接口、DSL 速查、验证 |
+| [dag_engine/README.md](dag_engine/README.md) | 逻辑 DAG 引擎的设计文档索引 |
+| [docs/archive/LAYERS_IMPLEMENTATION.md](docs/archive/LAYERS_IMPLEMENTATION.md) | 分层 Demo 运行、接口、验证与限制（已归档） |
 | [docs/INSIGHT_REQUIREMENTS.md](docs/INSIGHT_REQUIREMENTS.md) | 智能见解需求分析、范围、场景与验收 |
 | [docs/DSH_INTEGRATION.md](docs/DSH_INTEGRATION.md) | DSH Host 插件安装、工具与验证 |
-| [docs/LOGICAL_DAG_YAML.md](docs/LOGICAL_DAG_YAML.md) | 逻辑 DAG YAML v2 设计、字段、校验与映射 |
+| [docs/archive/LOGICAL_DAG_YAML.md](docs/archive/LOGICAL_DAG_YAML.md) | 逻辑 DAG YAML v2 设计、字段、校验与映射（已归档） |
 | [docs/METADATA_ONTOLOGY.md](docs/METADATA_ONTOLOGY.md) | 元数据与本体管理模块设计 |
 | [docs/TASK_PLANNING.md](docs/TASK_PLANNING.md) | 复杂任务判定、拆分、根因推理与控制点 |
 | [docs/NETOPS_SCENARIOS.md](docs/NETOPS_SCENARIOS.md) | 网络运维典型场景与用例 |
 | [docs/RESULT_INSIGHT.md](docs/RESULT_INSIGHT.md) | 结果集复用、子集分析、Local/OneQuery/Pipeline 路由 |
 | [docs/METRIC_RELATIONS.md](docs/METRIC_RELATIONS.md) | 指标关系、知识规则与根因探索 |
-| [docs/LAYERED_ARCHITECTURE.md](docs/LAYERED_ARCHITECTURE.md) | 分层方案、47 项技术穿刺、任务拆分 |
+| [docs/archive/LAYERED_ARCHITECTURE.md](docs/archive/LAYERED_ARCHITECTURE.md) | 分层方案、47 项技术穿刺、任务拆分（已归档） |
 | [docs/DESIGN_DEMO_V1.5.md](docs/DESIGN_DEMO_V1.5.md) | v1.5 单服务 Demo 完整设计存档（算法/接口/实现） |
 | [docs/PIPELINE.md](docs/PIPELINE.md) | 当前 Demo Pipeline 实现 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Demo 代码架构 |

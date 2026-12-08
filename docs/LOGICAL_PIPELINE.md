@@ -1,12 +1,14 @@
 # ChatBI 逻辑 Pipeline DAG 设计规范
 
+> **2026-12-08 更新。** 本文是逻辑 DAG 的早期设计；其中提到的 `layered/yaml_dag.py`、`/api/insight/*`、OneQuery 三路径等实现已移除，由逻辑 DAG 引擎 `dag_engine/` 实现，当前的 DSL、接口和规划方式见 [DAG_ENGINE.md](DAG_ENGINE.md) 和 [dag_engine/README.md](../dag_engine/README.md)。其余内容保留作为设计记录。
+
 | 项目 | 内容 |
 |---|---|
 | 文档版本 | v1.1 |
 | 日期 | 2026-11-27 |
 | 所属层 | ChatBI（控制面） |
 | 状态 | 目标设计 + YAML v2 实现 |
-| 关联文档 | [DESIGN.md](../DESIGN.md)、[LAYERED_ARCHITECTURE.md](LAYERED_ARCHITECTURE.md) |
+| 关联文档 | [DESIGN.md](../DESIGN.md)、[archive/LAYERED_ARCHITECTURE.md](archive/LAYERED_ARCHITECTURE.md) |
 
 ---
 
@@ -117,8 +119,7 @@ spec:
 - `outputs[].schema` 声明字段/类型/角色；
 - `spec.datasets[]` 引用逻辑模型，不写物理表/路径；
 - 禁止 `engineType`、`spark.*`、`jdbc`、`partition` 等物理字段；
-- 转换器 `layered/yaml_dag.py` 将其转成下方 canonical JSON；
-- 完整规范与示例见 [LOGICAL_DAG_YAML.md](LOGICAL_DAG_YAML.md)、[logical-dag-demo.yaml](../logical-dag-demo.yaml)。
+- 早期的 YAML v2 转换器已随 `layered/` 移除；当时的规范存档在 [archive/LOGICAL_DAG_YAML.md](archive/LOGICAL_DAG_YAML.md)。
 
 > 下方 canonical JSON 仍是内部/兼容格式；YAML 是推荐创作格式。
 
@@ -351,7 +352,7 @@ ChatBI 用 `outputs` 组织 KPI、图表、表格、结论和报告，不关心�
 }
 ```
 
-规则：仅允许 `data/` 与系统临时目录；支持 CSV/JSON/JSONL/Parquet；问数/Skill 结果先经 `/api/insight/results` 保存为文件。
+规则：仅允许 `data/` 与系统临时目录；支持 CSV/JSON/JSONL/Parquet；问数/Skill 结果先经 `/api/dag/inputs` 保存到 `dag_inputs/`。
 
 #### 5.1.4 source 插件契约
 
@@ -758,7 +759,7 @@ ChatBI 生成 DAG 时只使用注册表中已发布的能力。路由阶段：
 2. Engine 不支持某算子 → 选择等价实现或拒绝，并给出建议；
 3. 不支持的 source/sink → 拒绝并提示。
 
-ChatBI 感知“算子能力”，但不感知物理实现；执行路由见 [EXECUTION_ROUTING.md](EXECUTION_ROUTING.md)。
+ChatBI 感知“算子能力”，但不感知物理实现；执行路由见 [archive/EXECUTION_ROUTING.md](archive/EXECUTION_ROUTING.md)。
 
 ---
 
@@ -879,7 +880,7 @@ Engine 只执行重写后的 Pipeline，不解析逻辑 DAG。
 - 结果通过 `outputs[].id` 与逻辑 DAG 对齐；
 - 三路径结果误差 <0.1%。
 
-完整决策树、接口、失败升级见 [EXECUTION_ROUTING.md](EXECUTION_ROUTING.md)。
+完整决策树、接口、失败升级见 [archive/EXECUTION_ROUTING.md](archive/EXECUTION_ROUTING.md)。
 
 ---
 

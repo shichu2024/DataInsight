@@ -91,16 +91,15 @@ intent_parse
 ```
 intent_parse
   → knowledge_search
-  → analysis_plan          # v1.2: 自适应计划（窗口/算子/是否 pipeline）
-  → [scale_probe → load_analysis_data]      # 仅在需要分析时
-  → 计划选中的算子（quality/anomaly/trend/threshold/contribution/forecast）
-  → [pipeline_design → pipeline_validate → pipeline_execute → pipeline_sink_view]
+  → analysis_plan          # 自适应计划（窗口/算子/是否需要 DAG）
+  → [dag_design → dag_validate → dag_execute]   # 仅在计划里有分析算子时：由逻辑 DAG 引擎取数、汇总、运行算子
+  → 计划选中的算子（quality/anomaly/trend/threshold/contribution/forecast，只读取引擎的结论并展示）
   → insight_synthesize
 ```
 
-- 自己加载分析数据，不强依赖 Query Agent。
-- 先探测扫描量，再决定 local / spark。
-- 所有统计量由 numpy/pandas 计算，模型只在计划与综合阶段可选参与。
+- 取数、汇总和分析算子都由逻辑 DAG 引擎执行，见解 Agent 不自己加载数据，也不强依赖 Query Agent。
+- 用哪个执行器由引擎路由决定（含 python 节点的 DAG 不能路由到 QE）；路由结论和每个节点的状态实时推给界面。
+- 所有统计量由登记在引擎里的算子（numpy/pandas）计算，模型只在计划与综合阶段可选参与。
 - 每个算子独立注册，可单独运行、替换或组合。
 - v1.1 起，算子同时以 Pipeline 插件形式暴露，任务流可独立执行、回放与扩展；见 [PIPELINE.md](PIPELINE.md) 与 [DESIGN.md](../DESIGN.md) 第 20 章。
 - v1.2 起，步骤由 `agent/planning.py` 生成：显式时间窗口不会被扩大，取数类问题不会强行分析。
@@ -160,18 +159,7 @@ dim_region ──┘
 
 ## 7. 动态算力路由
 
-`skills/analytics.py::scale_probe`：
-
-```text
-scan_rows = COUNT(*) FROM fact_orders WHERE <time + filters>
-if scan_rows >= 120,000:
-    engine = "spark"
-    partitions = max(4, ceil(scan_rows / 26,000))
-    stages = Scan → Partial Aggregate → Shuffle → Collect
-else:
-    engine = "local"
-    stages = Index Scan → Vectorized Aggregate
-```
+由逻辑 DAG 引擎在 `validate` 和 `run` 时给出路由结论（`route` 事件）：QE 不支持 python 节点，数据规模不大时留在本地执行器，规模超过 `large_sql_rows` 时才考虑 Spark。见解流程里的 `dag_validate`、`dag_execute` 把结论转成界面上的“执行器路由”卡片，旧的应用层 `scale_probe` 已经移除。
 
 Spark 是本地 Mock：分区、阶段、Executor 数量、Shuffle 描述都是真实计算的展示，底层仍由 pandas 完成，保证单机可演示。
 
@@ -216,5 +204,5 @@ Spark 是本地 Mock：分区、阶段、Executor 数量、Shuffle 描述都是�
 - 注册自定义插件：`POST /api/pipeline/custom`，无需改代码。
 - 新增 Agent：实现 `BaseAgent` 并注册；Orchestrator 会按 `DEFAULT_ORDER` 编排。
 - 新增数据源：替换 `server/warehouse.py`，保留 `query()` 接口即可。
-- 接入真实 Spark：把 `scale_probe` 的 `stages`、`load_analysis_data` 或 Pipeline 执行器替换为远端客户端，事件协议不变。
+- 接入真实 Spark：把引擎里 Spark 执行器的客户端替换为真实的远端客户端，事件协议不变。
 - 封装 DSH plugin：将 `server/` 作为 host service，将 `skills/` 注册为 DSH skill provider，将 `pipeline/` 注册为插件提供方，将三个 Agent 注册为 preset。

@@ -10,27 +10,29 @@ All skills are registered with the `@skill` decorator in `agent/registry.py` and
 | `sql_generate` | Query | ✅ | LLM reasoning NL2SQL (schema + metrics + window), validated with template fallback |
 | `sql_execute` | Query | ✅ | Execute with total and previous-period comparison |
 | `present_result` | Query | — | KPI, chart, table narrative artifacts |
-| `scale_probe` | Insight | ✅ | Dynamic local vs Mock Spark routing |
-| `load_analysis_data` | Insight | ✅ | Monthly, daily and category datasets |
-| `quality_check` | Insight | — | Missing months, nulls, duplicates, negative revenue |
-| `anomaly_detect` | Insight | — | Same-weekday baseline + MAD Z + IQR + level shift |
-| `trend_analyze` | Insight | — | Least squares, YoY, annualized trend, momentum, seasonality |
-| `threshold_detect` | Insight | — | Prior 28-day rolling mean ± 2.2σ |
-| `contribution_analyze` | Insight | — | Category delta between the two halves of the window |
-| `forecast_analyze` | Insight | — | Trend × seasonal factor, 3-month forecast with band |
-| `insight_synthesize` | Insight | — | Evidence-backed findings + recommendations (optional LLM reflection, merges pipeline metrics) |
-| `analysis_plan` | Insight | — | Shows the adaptive plan: window, goals, operators, pipeline decision |
-| `pipeline_design` | Insight | — | Intent → plugin DAG (template or LLM-validated) |
-| `pipeline_validate` | Insight | — | Plugin/param/DAG/sink validation with checks |
-| `pipeline_execute` | Insight | — | Topological run with per-node timing, rows and metrics |
-| `pipeline_sink_view` | Insight | — | Consolidated sink viewer: table, chart, file download |
-| `pipeline_plugin_catalog` | Insight | — | Plugin catalog grouped by kind |
+| `dag_design` | Insight | — | Plan → logical DAG (orders, daily/monthly summary, analysis operators, sink) |
+| `dag_validate` | Insight | — | Engine validation and executor routing; stops the turn on violations |
+| `dag_execute` | Insight | — | Engine run; pushes the DAG card with live node status and the routing card |
+| `quality_check` | Insight | — | Reads the engine's `quality` conclusion: date continuity, nulls, duplicates, negative revenue |
+| `anomaly_detect` | Insight | — | Reads the engine's `anomaly` conclusion: same-weekday baseline + MAD Z + IQR + level shift |
+| `trend_analyze` | Insight | — | Reads the engine's `trend` conclusion: least squares, YoY, annualized trend, momentum, seasonality |
+| `threshold_detect` | Insight | — | Reads the engine's `threshold` conclusion: prior 28-day rolling mean ± 2.2σ |
+| `contribution_analyze` | Insight | — | Reads the engine's `contribution` conclusion: category delta between the two halves of the window |
+| `forecast_analyze` | Insight | — | Reads the engine's `forecast` conclusion: trend × seasonal factor, 3-month forecast with band |
+| `insight_synthesize` | Insight | — | Evidence-backed findings + recommendations (optional LLM reflection) |
+| `analysis_plan` | Insight | — | Shows the adaptive plan: window, goals, operators, whether a DAG is needed |
 | `report_collect` | Report | — | Collect context, KPI for requested period, structure, anomalies |
 | `deck_design` | Report | — | 7-slide narrative and web preview; model-generated conclusion titles with template fallback |
 | `render_pptx` | Report | — | Native editable PPTX via python-pptx |
 | `deck_verify` | Report | — | Slide count, file integrity, source traceability |
 
-## Pipeline plugins
+## Insight analysis operators
+
+The insight agent does not load data or compute statistics itself. `dag_design` turns the plan into a logical DAG, the `dag_engine` runs it (SQL node → daily/monthly summary → analysis operators → sink), and the operator skills only read `ctx.get("dag_outputs")` and render artifacts. The operators live in `agent/insight_operators.py` and are registered into the engine with `insight_operators.register(builtin_registry())` (`server/dag_service.py`). A new analysis therefore needs an operator registered there plus a mapping in `agent/insight_dag.py`; see [DAG_ENGINE.md](DAG_ENGINE.md).
+
+## Pipeline plugins (legacy)
+
+The plugin task flow below is no longer used by the insight agent; `/api/pipeline/*` still serves it. Whether to retire it is an open question.
 
 Pipeline plugins are registered with `@plugin` in `pipeline/registry.py`, not `@skill`.
 They are the executable units of the insight task flow:
