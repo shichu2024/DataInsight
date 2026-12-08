@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DataInsight · DAG 工作台</title>
+  <link rel="stylesheet" href="/css/dag.css" />
+</head>
+<body>
+  <header class="dag-top">
+    <a class="brand" href="/">
+      <span class="brand-mark"><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M7 25V15M14 25V9M21 25V18M28 25V12"/><circle cx="28" cy="8" r="2.4"/></svg></span>
+      <span><b>DataInsight</b><small>DAG 工作台</small></span>
+    </a>
+    <div class="engine-row" id="engineRow"><span class="muted">引擎加载中…</span></div>
+    <label class="delay">放慢演示
+      <select id="delay">
+        <option value="0">不限速</option>
+        <option value="250" selected>慢速（0.25 秒/事件）</option>
+        <option value="800">较慢（0.8 秒/事件）</option>
+      </select>
+    </label>
+    <a class="ghost-btn" href="/">返回对话</a>
+  </header>
+
+  <main class="dag-layout">
+    <section class="col col-editor">
+      <div class="card">
+        <div class="card-title"><span>1 · 编写 DAG</span><span class="muted" id="catalogStats"></span></div>
+        <label class="field-label" for="example">载入示例</label>
+        <div class="row">
+          <select id="example"></select>
+          <button class="ghost-btn" id="loadExample">载入</button>
+        </div>
+        <label class="field-label" for="question">或者用一句话生成</label>
+        <div class="row">
+          <input id="question" placeholder="例如：按地区统计销售额并找出最高的地区" autocomplete="off" />
+          <button class="ghost-btn" id="planBtn" title="规划成 DSL 并校验，不执行">生成 DSL</button>
+        </div>
+        <details class="context-box">
+          <summary>补充条件（可选，JSON）</summary>
+          <textarea id="context" rows="3" spellcheck="false">{ "metric": "revenue", "dimension": "region" }</textarea>
+        </details>
+        <label class="field-label" for="name">名称</label>
+        <input id="name" placeholder="例如：各大区销售额" autocomplete="off" />
+        <label class="field-label" for="dsl">DSL（JSON：子任务名 → 节点列表）</label>
+        <textarea id="dsl" class="dsl" spellcheck="false"></textarea>
+        <div class="actions">
+          <button class="ghost-btn" id="validateBtn">校验</button>
+          <button class="primary-btn" id="runBtn">实时运行</button>
+          <button class="ghost-btn danger" id="stopBtn" hidden>停止显示</button>
+        </div>
+        <div id="editorMessage" class="message" hidden></div>
+      </div>
+
+      <details class="card">
+        <summary>算子与节点速查</summary>
+        <div id="operatorHelp"></div>
+      </details>
+    </section>
+
+    <section class="col col-graph">
+      <div class="card graph-card">
+        <div class="card-title">
+          <span>2 · DAG 图</span>
+          <span class="status-strip" id="statusStrip"></span>
+        </div>
+        <pre class="graph" id="graph">载入示例或生成 DSL 后，这里会画出 DAG。</pre>
+        <div class="legend">
+          <span><b>..</b> 未开始</span><span><b>&gt;&gt;</b> 执行中</span><span class="ok"><b>OK</b> 成功</span>
+          <span class="fail"><b>!!</b> 失败</span><span><b>--</b> 未执行</span>
+          <span class="muted">带 * 的是 pipeline 子任务</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>路由</span><span class="engine-badge" id="routeEngine">尚未路由</span></div>
+        <div id="routeBody" class="route-body muted">校验或运行后，这里说明选了哪个执行器、其他执行器为什么被排除。</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>事件</span><span class="muted" id="eventCount"></span></div>
+        <div class="events" id="events"><div class="muted">实时运行时，事件会逐条出现在这里。</div></div>
+      </div>
+    </section>
+
+    <section class="col col-output">
+      <div class="card">
+        <div class="card-title">
+          <span>3 · 输出</span>
+          <span class="muted" id="runMeta"></span>
+        </div>
+        <div class="tabs" id="outputTabs"></div>
+        <div id="outputBody" class="output-body muted">运行完成后，这里显示表格、图表和结论。</div>
+        <div id="runError" class="error-box" hidden></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>运行记录</span><button class="text-btn" id="refreshRuns">刷新</button></div>
+        <div id="runs" class="runs"><div class="muted">还没有运行。</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/charts.js"></script>
+  <script src="/js/dag.js"></script>
+</body>
+</html>

@@ -1,7 +1,6 @@
 param(
   [int]$Port = 8765,
-  [string]$Python = "",
-  [switch]$Layers
+  [string]$Python = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,8 +19,4 @@ if (-not $Python) {
 }
 
 Write-Host "DataInsight → http://127.0.0.1:$Port"
-if ($Layers) {
-  & $Python "scripts/start_layers.py" --with-app --app-port $Port
-} else {
-  & $Python "app.py" --port $Port
-}
+& $Python "app.py" --port $Port

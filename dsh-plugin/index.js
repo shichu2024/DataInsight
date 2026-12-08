@@ -63,69 +63,73 @@ export function apply(ctx, config = {}) {
 
   const tools = [
     tool(
-      'datainsight_layers_health',
-      'Check whether DataInsight ChatBI, OneQuery and Compute Engine are running.',
+      'datainsight_dag_catalog',
+      'Read the DataInsight logical DAG engine catalog: operators, logical tables, executors, validation rules and example DSLs.',
       { type: 'object', properties: {}, additionalProperties: false },
-      (_args, exec) => get('/api/layers/health', exec),
+      (_args, exec) => get('/api/dag/catalog', exec),
     ),
     tool(
-      'datainsight_insight_plan',
-      'Plan a smart-insight task: infer the source, score complexity, split into <=5 subtasks and build a standard logical DAG. Does not execute.',
+      'datainsight_dag_plan',
+      'Turn a natural-language question into a logical DAG and validate it. Does not execute. Returns the plan, violations and the routed executor.',
       {
         type: 'object',
         properties: {
-          question: { type: 'string', description: 'Natural-language insight goal.' },
+          question: { type: 'string', description: 'Natural-language analysis goal.' },
           context: {
             type: 'object',
             additionalProperties: true,
-            description: 'Optional source/column hints: sql, file_path, result_id, value_column, time_column, dimension, datasource.',
+            description: 'Optional hints: table, url, file_path, metric, value_column, time_column, dimension, filters, time_range.',
           },
         },
         required: ['question'],
         additionalProperties: false,
       },
-      (args, exec) => post('/api/insight/plan', { question: args.question, context: args.context || {} }, exec),
+      (args, exec) => post('/api/dag/plan', { question: args.question, context: args.context || {} }, exec),
     ),
     tool(
-      'datainsight_insight_run',
-      'Plan and execute a smart-insight task through ChatBI routing (P1 OneQuery / P2 Pipeline / P3 Local) and return results, evidence, summary and files.',
+      'datainsight_dag_plan_run',
+      'Plan a question into a logical DAG, execute it on the engine and return the result, summary (findings, evidence, confidence) and the ASCII DAG graph.',
       {
         type: 'object',
         properties: {
-          question: { type: 'string', description: 'Natural-language insight goal.' },
-          context: { type: 'object', additionalProperties: true, description: 'Source/column hints.' },
-          dag: { type: 'object', additionalProperties: true, description: 'Optional pre-built logical DAG; overrides planning.' },
-          result_rows: {
-            type: 'object',
-            additionalProperties: true,
-            description: 'Optional result set rows keyed by result_id for P3 analysis.',
-          },
+          question: { type: 'string', description: 'Natural-language analysis goal.' },
+          context: { type: 'object', additionalProperties: true, description: 'Optional hints, same as datainsight_dag_plan.' },
+          webhook: { type: 'string', description: 'Optional http(s) URL that receives the summary.' },
         },
         required: ['question'],
         additionalProperties: false,
       },
       (args, exec) =>
         post(
-          '/api/insight/run',
-          {
-            question: args.question,
-            context: args.context || {},
-            ...(args.dag ? { dag: args.dag } : {}),
-            ...(args.result_rows ? { result_rows: args.result_rows } : {}),
-          },
+          '/api/dag/plan/run',
+          { question: args.question, context: args.context || {}, ...(args.webhook ? { webhook: args.webhook } : {}) },
           exec,
         ),
     ),
     tool(
-      'datainsight_insight_status',
-      'Read the status of a smart-insight or layered execution job by job_id.',
+      'datainsight_dag_run',
+      'Validate and execute a logical DAG written as JSON (subtask name -> node list). Returns status, route, outputs and the DAG graph.',
       {
         type: 'object',
-        properties: { job_id: { type: 'string', description: 'Job id returned by datainsight_insight_run.' } },
-        required: ['job_id'],
+        properties: {
+          dsl: { type: 'object', additionalProperties: true, description: 'The DAG: each key is a subtask name, each value a list of nodes.' },
+          name: { type: 'string', description: 'Optional DAG name shown in the graph.' },
+        },
+        required: ['dsl'],
         additionalProperties: false,
       },
-      (args, exec) => get(`/api/insight/jobs/${encodeURIComponent(args.job_id)}`, exec),
+      (args, exec) => post('/api/dag/run', { dsl: args.dsl, name: args.name }, exec),
+    ),
+    tool(
+      'datainsight_dag_run_status',
+      'Read one recorded DAG run by run_id (status, route, outputs, error).',
+      {
+        type: 'object',
+        properties: { run_id: { type: 'string', description: 'Run id returned by the run tools.' } },
+        required: ['run_id'],
+        additionalProperties: false,
+      },
+      (args, exec) => get(`/api/dag/runs/${encodeURIComponent(args.run_id)}`, exec),
     ),
   ];
 

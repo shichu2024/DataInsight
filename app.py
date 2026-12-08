@@ -11,6 +11,7 @@ import json
 import mimetypes
 import os
 import re
+import socket
 import sys
 import urllib.parse
 import urllib.request
@@ -44,22 +45,17 @@ LOG_PATH = setup_logging()
 from agent import llm  # noqa: E402
 from agent.context import AgentContext  # noqa: E402
 from agent.dsh_config import dsh_status  # noqa: E402
-from agent.insight_planner import plan_insight  # noqa: E402
-from agent.insight_summarizer import summarize as summarize_insight  # noqa: E402
 from agent.nlu import parse_intent, suggestions  # noqa: E402
 from agent.orchestrator import run_turn  # noqa: E402
 from agent.registry import catalog as skill_catalog  # noqa: E402
 from agents import agent_catalog  # noqa: E402
-from layered import compile as layer_compile  # noqa: E402
-from layered import router as layered_router  # noqa: E402
-from layered import yaml_dag  # noqa: E402
-from layered.operators import OPERATOR_SCOPE  # noqa: E402
 from pipeline import bootstrap as pipeline_bootstrap  # noqa: E402
 from pipeline import custom as custom_plugins  # noqa: E402
 from pipeline import design as design_pipeline  # noqa: E402
 from pipeline import registry as pipeline_registry  # noqa: E402
 from pipeline import reload_custom, run_pipeline  # noqa: E402
 from pipeline.model import KIND_LABEL, Pipeline, json_safe  # noqa: E402
+from server import dag_api, dag_service  # noqa: E402
 from server import store, warehouse  # noqa: E402
 from server.knowledge import KB  # noqa: E402
 from server.netops_seed import ensure_netops_demo  # noqa: E402
@@ -227,8 +223,7 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 )
                 return
-            if path == "/api/layers/health":
-                self._json(layered_router.health())
+            if dag_api.dispatch(self, "GET", path, urllib.parse.parse_qs(parsed.query)):
                 return
             if path == "/api/demo/device_kpi":
                 rows = warehouse.query(
@@ -237,31 +232,6 @@ class Handler(BaseHTTPRequestHandler):
                     max_rows=300,
                 )["rows"]
                 self._json({"data": rows})
-                return
-            if path.startswith("/api/layers/jobs/"):
-                try:
-                    self._json(layered_router.job_status(path.rsplit("/", 1)[-1]))
-                except layered_router.LayerError as exc:
-                    self._error(str(exc), 404, "JOB_NOT_FOUND")
-                return
-            if path.startswith("/api/insight/jobs/"):
-                try:
-                    self._json(layered_router.job_status(path.rsplit("/", 1)[-1]))
-                except layered_router.LayerError as exc:
-                    self._error(str(exc), 404, "JOB_NOT_FOUND")
-                return
-            if path == "/api/insight/catalog":
-                profile = dataset_profile()
-                self._json(
-                    {
-                        "tables": profile["tables"],
-                        "sources": ["sql_source", "api_source", "file_source", "result_source"],
-                        "analysis_operators": OPERATOR_SCOPE["ai"],
-                        "transform_operators": OPERATOR_SCOPE["sql"],
-                        "max_subtasks": 5,
-                        "execution_paths": ["P1", "P2", "P3"],
-                    }
-                )
                 return
             if path == "/api/logs/download":
                 body = "\n".join(tail_file(2000)).encode("utf-8")
@@ -361,141 +331,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/chat":
                 self._chat()
                 return
-            if path == "/api/layers/execute":
-                payload = self._read_json()
-                dag_yaml = payload.get("dag_yaml") or payload.get("logical_dag_yaml")
-                if dag_yaml:
-                    parsed = yaml_dag.validate(dag_yaml)
-                    if parsed["issues"]:
-                        self._json({"error": {"code": "DAG_YAML_INVALID", "message": "；".join(parsed["issues"]), "issues": parsed["issues"]}}, 400)
-                        return
-                    dag = parsed["canonical"]
-                else:
-                    dag = payload.get("logical_dag") or {}
-                if not dag.get("nodes"):
-                    raise ValueError("logical_dag/dag_yaml 不能为空")
-                result = layered_router.route(
-                    dag,
-                    payload.get("security_context") or {},
-                    payload.get("result_rows") or None,
-                )
-                self._json(result)
-                return
-            if path == "/api/insight/dag/validate":
-                payload = self._read_json()
-                source = payload.get("yaml") or payload.get("dag_yaml") or payload.get("document") or payload.get("path")
-                if not source:
-                    raise ValueError("yaml/document/path 不能为空")
-                parsed = yaml_dag.validate(source)
-                self._json(parsed)
-                return
-            if path == "/api/insight/dag/compile":
-                payload = self._read_json()
-                source = payload.get("yaml") or payload.get("dag_yaml") or payload.get("document") or payload.get("path")
-                if not source:
-                    raise ValueError("yaml/document/path 不能为空")
-                parsed = yaml_dag.validate(source)
-                if parsed["issues"]:
-                    self._json({"ok": False, "issues": parsed["issues"], "warnings": parsed["warnings"]}, 400)
-                    return
-                pipeline = layer_compile.logical_to_pipeline(parsed["canonical"])
-                self._json(
-                    {
-                        "ok": True,
-                        "issues": [],
-                        "warnings": parsed["warnings"],
-                        "canonical": parsed["canonical"],
-                        "pipeline": pipeline,
-                    }
-                )
-                return
-            if path == "/api/insight/plan":
-                payload = self._read_json()
-                question = str(payload.get("question") or "").strip()
-                if not question:
-                    raise ValueError("question 不能为空")
-                plan = plan_insight(question, context=payload.get("context") or {})
-                self._json(plan.to_dict())
-                return
-            if path == "/api/insight/run":
-                payload = self._read_json()
-                question = str(payload.get("question") or "").strip()
-                dag_yaml = payload.get("dag_yaml") or payload.get("logical_dag_yaml")
-                if not question and not payload.get("dag") and not dag_yaml:
-                    raise ValueError("question 或 dag/dag_yaml 不能为空")
-                plan = plan_insight(question, context=payload.get("context") or {}) if question else None
-                if dag_yaml:
-                    parsed = yaml_dag.validate(dag_yaml)
-                    if parsed["issues"]:
-                        self._json({"plan": plan.to_dict() if plan else None, "error": {"code": "DAG_YAML_INVALID", "message": "；".join(parsed["issues"]), "issues": parsed["issues"]}}, 400)
-                        return
-                    dag = parsed["canonical"]
-                else:
-                    dag = payload.get("dag") or (plan.dag if plan else {})
-                if not dag.get("nodes"):
-                    raise ValueError("dag 不能为空")
-                if plan and not payload.get("dag") and not dag_yaml and plan.validation and any("缺少" in issue or "尚未绑定" in issue for issue in plan.validation):
-                    self._json({"plan": plan.to_dict(), "error": {"code": "INSIGHT_PLAN_INVALID", "message": "；".join(plan.validation)}}, 400)
-                    return
-                result = layered_router.route(dag, payload.get("security_context") or {}, payload.get("result_rows") or None)
-                response = dict(result)
-                response["plan"] = plan.to_dict() if plan else None
-                if result.get("job_id") in layered_router.JOBS and plan:
-                    layered_router.JOBS[result["job_id"]]["plan"] = plan.to_dict()
-                if response.get("status") in {"SUCCEEDED", "FAILED", "CANCELLED"}:
-                    response["summary"] = summarize_insight(plan.to_dict() if plan else None, response)
-                else:
-                    response["summary"] = {
-                        "headline": "任务已提交，正在异步执行；请通过 job_id 查询进度与最终总结。",
-                        "findings": [],
-                        "evidence": [],
-                        "confidence": None,
-                        "execution": {"status": response.get("status"), "path": response.get("path")},
-                    }
-                self._json(response)
-                return
-            if path == "/api/insight/results":
-                payload = self._read_json()
-                rows = payload.get("rows") or []
-                if not isinstance(rows, list) or not rows:
-                    raise ValueError("rows 不能为空")
-                name = re.sub(r"[^\w.-]+", "_", str(payload.get("name") or "result"))[:60]
-                if not name.endswith(".json"):
-                    name += ".json"
-                out_dir = Path("data") / "insight_results" / "inputs"
-                out_dir.mkdir(parents=True, exist_ok=True)
-                out_path = (out_dir / name).resolve()
-                if out_dir.resolve() not in out_path.parents:
-                    raise ValueError("非法文件名")
-                out_path.write_text(json.dumps({"data": rows}, ensure_ascii=False), encoding="utf-8")
-                self._json(
-                    {
-                        "file_path": f"insight_results/inputs/{name}",
-                        "filename": name,
-                        "rows": len(rows),
-                        "columns": list(rows[0].keys()) if isinstance(rows[0], dict) else [],
-                    }
-                )
-                return
-            if path == "/api/insight/scan":
-                payload = self._read_json()
-                question = str(payload.get("question") or "").strip()
-                if not question:
-                    raise ValueError("question 不能为空")
-                plan = plan_insight(question, context=payload.get("context") or {})
-                result = layered_router.route(plan.dag, payload.get("security_context") or {}, payload.get("result_rows") or None)
-                summary = summarize_insight(plan.to_dict(), result)
-                pushed = None
-                webhook = str(payload.get("webhook") or "").strip()
-                if webhook and webhook.startswith(("http://", "https://")):
-                    body = json.dumps({"task_id": plan.task_id, "summary": summary, "result": result}, ensure_ascii=False).encode("utf-8")
-                    req = urllib.request.Request(webhook, data=body, headers={"Content-Type": "application/json"}, method="POST")
-                    try:
-                        with urllib.request.urlopen(req, timeout=5) as response:
-                            pushed = {"status": response.status, "url": webhook}
-                    except Exception as exc:  # noqa: BLE001
-                        pushed = {"status": "failed", "error": str(exc)[:200]}
-                self._json({"plan": plan.to_dict(), "result": result, "summary": summary, "pushed": pushed})
+            if dag_api.dispatch(self, "POST", path, {}):
                 return
             if path == "/api/pipeline/validate":
                 self._pipeline_validate()
@@ -509,9 +345,6 @@ class Handler(BaseHTTPRequestHandler):
             self._error("not found", 404, "NOT_FOUND")
         except BrokenPipeError:
             pass
-        except layered_router.LayerError as exc:
-            log.warning("layer execution failed %s: %s", self.path, exc)
-            self._error(str(exc), 503, "LAYER_UNAVAILABLE")
         except ValueError as exc:
             log.warning("bad request %s %s: %s", self.command, self.path, exc)
             self._error(str(exc), 400, "BAD_REQUEST")
@@ -812,12 +645,7 @@ class Handler(BaseHTTPRequestHandler):
             "app": {"name": APP_NAME, "version": APP_VERSION, "runtime": AGENT_RUNTIME},
             "agents": agent_catalog(),
             "runtime": {**llm.status(), "delay_ms": DEMO_DELAY_MS, "spark_threshold": 120000},
-            "layers": {
-                "onequery_url": layered_router.ONEQUERY_URL,
-                "engine_url": layered_router.ENGINE_URL,
-                "small_rows": layered_router.SMALL_THRESHOLD,
-                "result_rows": layered_router.RESULT_LIMIT,
-            },
+            "dag": dag_service.summary(),
             "dsh": dsh_status(),
             "logs": {**log_stats(), "path": str(LOG_PATH)},
             "dataset": profile,
@@ -878,6 +706,22 @@ def _turn_events(cid: str, query: str, agents: list[str], history: list[dict], a
         yield item
 
 
+def check_port(host: str, port: int) -> None:
+    """端口已经被别的进程监听时直接退出。
+
+    Windows 允许两个进程绑定同一个端口：不检查的话新旧两个进程会同时接收请求，旧进程抢到请求时，
+    新加的页面和接口就像“不存在”一样。
+    """
+    try:
+        with socket.create_connection((host or "127.0.0.1", port), timeout=0.5):
+            pass
+    except OSError:
+        return
+    print(f"\n  端口 {port} 已经被另一个进程占用（多半是之前启动后没有关闭的 DataInsight）。")
+    print(f"  请先关闭那个进程再启动，或者换一个端口：python app.py --port {port + 1}\n")
+    sys.exit(2)
+
+
 def main():
     global HOST, PORT
     parser = argparse.ArgumentParser(description="DataInsight — multi-agent data analysis")
@@ -886,9 +730,12 @@ def main():
     parser.add_argument("--no-seed", action="store_true")
     args = parser.parse_args()
     HOST, PORT = args.host, args.port
+    check_port("127.0.0.1" if HOST in ("", "0.0.0.0", "::") else HOST, PORT)
     if not args.no_seed:
         store.seed_demo()
     pipeline_report = pipeline_bootstrap()
+    dag_service.set_port(PORT)
+    dag_service.start()
     print(f"  → pipeline: {len(pipeline_registry.catalog())} plugins · custom {pipeline_report['loaded']}")
     route_status = llm.status()
     log.info(
