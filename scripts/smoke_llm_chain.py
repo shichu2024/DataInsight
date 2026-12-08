@@ -1,4 +1,4 @@
-"""Verify the full LLM reasoning chain: intent → plan → NL2SQL → pipeline → deck.
+"""Verify the full LLM reasoning chain: intent → plan → NL2SQL → DAG → deck.
 
 Run with the app stopped:
     DATAINSIGHT_LLM=auto python scripts/smoke_llm_chain.py

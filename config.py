@@ -19,13 +19,8 @@ REPORTS_DIR = DATA_DIR / "reports"
 WAREHOUSE_DB = DATA_DIR / "warehouse.db"
 APP_DB = DATA_DIR / "app.db"
 
-# Pipeline engine
-PIPELINE_OUTPUT_DIR = DATA_DIR / "pipeline_outputs"
+# 上传文件目录；DAG 的 file 节点可以读取
 PIPELINE_UPLOAD_DIR = DATA_DIR / "pipeline_inputs"
-CUSTOM_PLUGINS_FILE = DATA_DIR / "custom_plugins.json"
-PIPELINE_SAMPLE_ROWS = int(os.environ.get("DATAINSIGHT_PIPELINE_SAMPLE", "12"))
-PIPELINE_MAX_NODES = int(os.environ.get("DATAINSIGHT_PIPELINE_MAX_NODES", "40"))
-PIPELINE_PYTHON_TIMEOUT_MS = int(os.environ.get("DATAINSIGHT_PIPELINE_PY_TIMEOUT", "8000"))
 
 # Logical DAG engine
 DAG_OUTPUT_DIR = DATA_DIR / "dag_outputs"       # 各个执行器写入的结果（hdfs、hofs）和同步目录
@@ -58,5 +53,5 @@ AGENT_RUNTIME = "DSH Agent Loop · Plan → Act → Observe → Reflect"
 
 
 def ensure_dirs() -> None:
-    for path in (DATA_DIR, REPORTS_DIR, PIPELINE_OUTPUT_DIR, PIPELINE_UPLOAD_DIR, DAG_OUTPUT_DIR, DAG_INPUT_DIR):
+    for path in (DATA_DIR, REPORTS_DIR, PIPELINE_UPLOAD_DIR, DAG_OUTPUT_DIR, DAG_INPUT_DIR):
         path.mkdir(parents=True, exist_ok=True)

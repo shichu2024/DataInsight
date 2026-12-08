@@ -67,7 +67,7 @@ def main() -> int:
           f"{plan.start}..{plan.end}")
     check("plan selects relevant operators", {"anomaly", "trend", "forecast"} <= set(plan.operators),
           str(plan.operators))
-    check("plan includes pipeline", plan.pipeline is True)
+    check("plan uses the DAG engine", plan.pipeline is True)
 
     lookup_ctx = AgentContext(query="华东大区 3 月 GMV 是多少", selected_agents=["insight"],
                               conversation_id="conv_plan2", animate=False, delay_ms=0)
@@ -75,7 +75,7 @@ def main() -> int:
     print("  lookup plan:", json.dumps(lookup_plan.to_dict(), ensure_ascii=False))
     check("lookup does not force analysis", lookup_plan.operators in ([], ["quality"]),
           str(lookup_plan.operators))
-    check("lookup skips pipeline", lookup_plan.pipeline is False)
+    check("lookup skips the DAG engine", lookup_plan.pipeline is False)
     lookup_steps = [s["id"] for s in steps_for(lookup_plan)]
     check("lookup step list is short", len(lookup_steps) <= 5, str(lookup_steps))
 
@@ -120,7 +120,7 @@ def main() -> int:
     check("insight rows table", bool(table3) and table3["row_count"] == 10,
           str(table3 and table3.get("row_count")))
     check("insight rows narrative", "明细" in content3 and "GMV" not in content3, content3[:120])
-    check("insight rows skips pipeline", not any(a["kind"].startswith("pipeline") for a in artifacts3),
+    check("insight rows skips the DAG engine", not any(a["kind"] == "dag" for a in artifacts3),
           str([a["kind"] for a in artifacts3]))
 
     print(f"\n{'PASSED' if FAILURES == 0 else f'FAILED ({FAILURES})'}")

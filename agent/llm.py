@@ -292,7 +292,7 @@ PLAN_SYSTEM = """你是资深零售数据分析师与任务规划器。根据用
 3. 只有用户问未来、预测、走势推演时才选 forecast。
 4. 只有存在维度对比、结构变化、原因归因时才选 contribution。
 5. 只有用户关心异常、波动、为什么下降时才选 anomaly / threshold。
-6. pipeline 为 true 表示生成插件任务流；简单取数或极短问题可为 false。
+6. 选了 operators 时 pipeline 为 true，表示这些分析由 DAG 引擎执行；简单取数或极短问题可为 false。
 7. 不要编造数据；一切结论以真实数据为准。"""
 
 

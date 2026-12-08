@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import mimetypes
 import os
 import re
@@ -17,16 +18,15 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from socketserver import ThreadingMixIn
 
 from config import (
     APP_NAME,
     APP_VERSION,
     AGENT_RUNTIME,
-    CUSTOM_PLUGINS_FILE,
     DEMO_DELAY_MS,
     HOST,
-    PIPELINE_OUTPUT_DIR,
     PORT,
     REPORTS_DIR,
     WEB_DIR,
@@ -43,18 +43,11 @@ from server.logging_setup import (
 LOG_PATH = setup_logging()
 
 from agent import llm  # noqa: E402
-from agent.context import AgentContext  # noqa: E402
 from agent.dsh_config import dsh_status  # noqa: E402
-from agent.nlu import parse_intent, suggestions  # noqa: E402
+from agent.nlu import suggestions  # noqa: E402
 from agent.orchestrator import run_turn  # noqa: E402
 from agent.registry import catalog as skill_catalog  # noqa: E402
 from agents import agent_catalog  # noqa: E402
-from pipeline import bootstrap as pipeline_bootstrap  # noqa: E402
-from pipeline import custom as custom_plugins  # noqa: E402
-from pipeline import design as design_pipeline  # noqa: E402
-from pipeline import registry as pipeline_registry  # noqa: E402
-from pipeline import reload_custom, run_pipeline  # noqa: E402
-from pipeline.model import KIND_LABEL, Pipeline, json_safe  # noqa: E402
 from server import dag_api, dag_service  # noqa: E402
 from server import store, warehouse  # noqa: E402
 from server.knowledge import KB  # noqa: E402
@@ -83,6 +76,51 @@ MIME = {
 }
 
 
+def json_safe(value: Any) -> Any:
+    """Convert numpy/pandas values into strict JSON values (no NaN/Infinity)."""
+    if value is None or isinstance(value, (str, bool, int)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    try:
+        import numpy as np
+
+        if isinstance(value, np.integer):
+            return int(value)
+        if isinstance(value, np.floating):
+            number = float(value)
+            return number if math.isfinite(number) else None
+        if isinstance(value, np.bool_):
+            return bool(value)
+        if isinstance(value, np.ndarray):
+            return [json_safe(v) for v in value.tolist()]
+    except Exception:  # pragma: no cover - numpy always present in practice
+        pass
+    try:
+        import pandas as pd
+
+        if value is pd.NA or value is pd.NaT:
+            return None
+        if isinstance(value, pd.Timestamp):
+            return value.isoformat()
+        if pd.isna(value):
+            return None
+    except (TypeError, ValueError):
+        pass
+    except Exception:  # pragma: no cover
+        pass
+    if hasattr(value, "isoformat"):
+        try:
+            return value.isoformat()
+        except (TypeError, ValueError):
+            return None
+    return str(value)
+
+
 def _title_from_query(query: str) -> str:
     text = re.sub(r"\s+", " ", query).strip()
     text = re.sub(r"^(请|帮我|帮忙|麻烦|能否|可以)\s*", "", text)
@@ -97,31 +135,6 @@ def _safe_report(name: str) -> Path | None:
     if REPORTS_DIR.resolve() not in path.parents or not path.exists():
         return None
     return path
-
-
-def _safe_pipeline_output(name: str) -> Path | None:
-    name = urllib.parse.unquote(name)
-    if "/" in name or "\\" in name or ".." in name:
-        return None
-    path = (PIPELINE_OUTPUT_DIR / name).resolve()
-    if PIPELINE_OUTPUT_DIR.resolve() not in path.parents or not path.is_file():
-        return None
-    return path
-
-
-def _pipeline_summary() -> dict:
-    catalog = pipeline_registry.catalog()
-    kinds: dict[str, int] = {}
-    for item in catalog:
-        kinds[item["kind"]] = kinds.get(item["kind"], 0) + 1
-    return {
-        "plugin_count": len(catalog),
-        "kinds": kinds,
-        "kind_labels": KIND_LABEL,
-        "custom": [item["name"] for item in catalog if item["origin"] == "custom"],
-        "custom_file": str(CUSTOM_PLUGINS_FILE),
-        "outputs": len(list(PIPELINE_OUTPUT_DIR.glob("*"))) if PIPELINE_OUTPUT_DIR.exists() else 0,
-    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -242,42 +255,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
-            if path == "/api/pipeline/plugins":
-                self._json(
-                    {
-                        "plugins": pipeline_registry.catalog(),
-                        "by_kind": pipeline_registry.catalog_by_kind(),
-                        "kind_labels": KIND_LABEL,
-                        "summary": _pipeline_summary(),
-                    }
-                )
-                return
-            if path.startswith("/api/pipeline/plugins/"):
-                name = urllib.parse.unquote(path[len("/api/pipeline/plugins/") :])
-                item = pipeline_registry.get(name)
-                if not item:
-                    self._error("插件不存在", 404, "NOT_FOUND")
-                    return
-                self._json({"plugin": item.spec.to_dict()})
-                return
-            if path == "/api/pipeline/custom":
-                self._json({"plugins": custom_plugins.list_specs(), "file": str(CUSTOM_PLUGINS_FILE)})
-                return
-            if path.startswith("/api/pipeline/outputs/"):
-                name = path[len("/api/pipeline/outputs/") :]
-                file_path = _safe_pipeline_output(name)
-                if not file_path:
-                    self._error("结果文件不存在", 404, "NOT_FOUND")
-                    return
-                body = file_path.read_bytes()
-                content_type = "text/csv; charset=utf-8" if file_path.suffix == ".csv" else "application/json; charset=utf-8"
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{urllib.parse.quote(file_path.name)}")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-                return
             if path.startswith("/api/reports/"):
                 name = path[len("/api/reports/") :]
                 file_path = _safe_report(name)
@@ -333,15 +310,6 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if dag_api.dispatch(self, "POST", path, {}):
                 return
-            if path == "/api/pipeline/validate":
-                self._pipeline_validate()
-                return
-            if path == "/api/pipeline/run":
-                self._pipeline_run()
-                return
-            if path == "/api/pipeline/custom":
-                self._pipeline_custom_upsert()
-                return
             self._error("not found", 404, "NOT_FOUND")
         except BrokenPipeError:
             pass
@@ -378,100 +346,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urllib.parse.urlparse(self.path).path
-        if path.startswith("/api/pipeline/custom/"):
-            name = urllib.parse.unquote(path[len("/api/pipeline/custom/") :])
-            removed = custom_plugins.delete(name)
-            if not removed:
-                self._error("自定义插件不存在", 404, "NOT_FOUND")
-                return
-            self._json({"ok": True, "plugin": name, "remaining": [p["name"] for p in custom_plugins.list_specs()]})
-            return
         match = re.fullmatch(r"/api/conversations/([\w-]+)", path)
         if not match:
             self._error("not found", 404, "NOT_FOUND")
             return
         store.delete_conversation(match.group(1))
         self._json({"ok": True})
-
-    # --------------------------------------------------------------- pipeline
-    def _pipeline_from_payload(self, payload: dict) -> tuple[Pipeline, dict]:
-        spec = payload.get("pipeline")
-        if spec:
-            pipeline = Pipeline.from_dict(spec)
-            pipeline.meta.setdefault("strategy", "imported")
-            return pipeline, {"intent": payload.get("intent") or {}, "strategy": "imported"}
-        question = str(payload.get("question") or "").strip()
-        if not question:
-            raise ValueError("需要 pipeline 或 question")
-        intent = parse_intent(question)
-        pipeline, meta = design_pipeline(intent, question, prefer_llm=bool(payload.get("llm", True)))
-        return pipeline, {"intent": intent.to_dict(), **meta}
-
-    def _pipeline_validate(self):
-        payload = self._read_json()
-        pipeline, meta = self._pipeline_from_payload(payload)
-        validation = pipeline.validate(pipeline_registry.specs())
-        self._json(
-            {
-                "ok": validation["ok"],
-                "validation": validation,
-                "pipeline": pipeline.to_dict(),
-                "meta": meta,
-                "summary": {
-                    "name": pipeline.name,
-                    "node_count": validation["node_count"],
-                    "strategy": pipeline.meta.get("strategy", "template"),
-                },
-            }
-        )
-
-    def _pipeline_run(self):
-        payload = self._read_json()
-        pipeline, meta = self._pipeline_from_payload(payload)
-        validation = pipeline.validate(pipeline_registry.specs())
-        if not validation["ok"]:
-            self._json(
-                {"ok": False, "error": {"code": "INVALID_PIPELINE", "message": "流水线校验未通过"},
-                 "validation": validation, "pipeline": pipeline.to_dict()},
-                status=400,
-            )
-            return
-        question = str(payload.get("question") or pipeline.description or "pipeline")
-        ctx = AgentContext(
-            query=question,
-            conversation_id=f"api_pipeline_{os.urandom(4).hex()}",
-            selected_agents=["insight"],
-            animate=False,
-            delay_ms=0,
-        )
-        if meta.get("intent"):
-            ctx.set("intent", parse_intent(question))
-        run = run_pipeline(pipeline, ctx, animate=bool(payload.get("animate", False)))
-        self._json(
-            {
-                "ok": run["ok"],
-                "run": run,
-                "pipeline": pipeline.to_dict(),
-                "validation": validation,
-                "artifacts": ctx.artifacts,
-                "meta": meta,
-            }
-        )
-
-    def _pipeline_custom_upsert(self):
-        payload = self._read_json()
-        if not isinstance(payload, dict) or not payload.get("name"):
-            raise ValueError("需要 name")
-        spec = custom_plugins.save(payload)
-        self._json(
-            {
-                "ok": True,
-                "plugin": spec,
-                "catalog": pipeline_registry.catalog_by_kind(),
-                "summary": _pipeline_summary(),
-            },
-            status=201,
-        )
 
     # ------------------------------------------------------------------- chat
     def _chat(self):
@@ -650,18 +530,16 @@ class Handler(BaseHTTPRequestHandler):
             "logs": {**log_stats(), "path": str(LOG_PATH)},
             "dataset": profile,
             "knowledge": KB.stats(),
-            "pipeline": _pipeline_summary(),
             "suggestions": suggestions(),
             "stats": {
                 "conversations": store.count_conversations(),
                 "skills": len(skill_catalog()),
                 "tables": len(profile["tables"]),
-                "plugins": _pipeline_summary()["plugin_count"],
             },
             "capabilities": [
                 {"id": "query", "label": "NL2SQL", "detail": "自然语言查询与可视化"},
                 {"id": "insight", "label": "深度分析", "detail": "异常 / 趋势 / 动态阈值"},
-                {"id": "pipeline", "label": "Pipeline 任务流", "detail": "读取 / 算子 / Python / 写出插件"},
+                {"id": "dag", "label": "DAG 引擎", "detail": "逻辑 DAG 校验 / 路由 / 执行"},
                 {"id": "report", "label": "PPT 报告", "detail": "ppt-master 原生版式"},
             ],
         }
@@ -733,10 +611,9 @@ def main():
     check_port("127.0.0.1" if HOST in ("", "0.0.0.0", "::") else HOST, PORT)
     if not args.no_seed:
         store.seed_demo()
-    pipeline_report = pipeline_bootstrap()
     dag_service.set_port(PORT)
     dag_service.start()
-    print(f"  → pipeline: {len(pipeline_registry.catalog())} plugins · custom {pipeline_report['loaded']}")
+
     route_status = llm.status()
     log.info(
         "server starting host=%s port=%s model_mode=%s provider=%s model=%s source=%s log=%s",
