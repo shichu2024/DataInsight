@@ -1,0 +1,20 @@
+{
+  "title": "多数据源：接口数据与本地文件合并后统计（Local 执行器）",
+  "dsl": {
+    "接口采集": [
+      {"id": "from_api", "type": "api", "params": {"url": "/api/demo/device_kpi", "method": "GET", "columns": ["ts", "device_id", "metric", "value"]}}
+    ],
+    "文件采集": [
+      {"id": "from_file", "type": "file", "params": {"path": "demo/device_kpi_sample.csv"}}
+    ],
+    "统计": [
+      {"id": "merged", "type": "python", "operator": "filter_sort", "inputs": [{"ref": "${from_api}"}, {"ref": "${from_file}"}],
+       "merge": {"how": "concat"}, "params": {"filters": [{"id": "f1", "name": "metric", "operator": "eq", "values": ["in_bps"]}]}},
+      {"id": "by_device", "type": "python", "operator": "groupby_agg", "inputs": [{"ref": "${merged}"}],
+       "params": {"group_by": ["device_id"], "aggs": {"value": "mean"}}},
+      {"id": "top", "type": "python", "operator": "filter_sort", "inputs": [{"ref": "${by_device}"}],
+       "params": {"sort_by": [{"name": "value", "desc": true}], "limit": 10}},
+      {"id": "out", "type": "sink", "outputs": ["data"], "inputs": [{"ref": "${top}"}]}
+    ]
+  }
+}

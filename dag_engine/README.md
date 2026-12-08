@@ -6,14 +6,14 @@
 | 日期 | 2026-12-08 |
 | 状态 | 设计稿，待评审，尚未实现 |
 | 位置 | `dag_engine/`（独立目录，初期随 DataInsight 一起演进） |
-| 关联 | [设计梳理记录与已确认的决策](docs/00_QUESTIONS.md)、现有实现说明 [docs/LAYERS_IMPLEMENTATION.md](../docs/LAYERS_IMPLEMENTATION.md) |
+| 关联 | [设计梳理记录与已确认的决策](docs/00_QUESTIONS.md)、被替换的旧实现说明（已归档）[docs/archive/LAYERS_IMPLEMENTATION.md](../docs/archive/LAYERS_IMPLEMENTATION.md)、应用接入说明 [docs/DAG_ENGINE.md](../docs/DAG_ENGINE.md) |
 
 ---
 
 ## 1. 目标
 
 - 实现一套新的**通用逻辑 DAG 引擎**。"通用"先定为与业务域无关，算子可以注册。
-- 用独立的目录和独立的文档承载。目标是替换 `layered/` 中现有的逻辑引擎。
+- 用独立的目录和独立的文档承载。目标是替换 `layered/` 中现有的逻辑引擎（已替换，旧实现已移除）。
 - 新引擎不直接依赖现有代码；实现时如需现有代码，直接复制到本目录内使用。
 - 初期与当前系统一起演进；实现成熟后迁移到独立仓库。
 - 输入必须符合新的 DSL 格式，不兼容现有的 v1 JSON 和 YAML v2。校验从严，不符合 DSL 的输入一律拒绝。

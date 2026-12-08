@@ -1,0 +1,16 @@
+{
+  "title": "多表关联：订单关联区域维表后按负责人汇总（Spark 执行器，pipeline 子任务）",
+  "dsl": {
+    "关联分析": {"pipeline": true, "nodes": [
+      {"id": "orders", "type": "sql", "params": {
+        "table": ["retail_sales", "dim_region"], "columns": ["region", "manager", "tier", "revenue"],
+        "joins": [{"on": [["retail_sales.region", "dim_region.region"]]}],
+        "timeRange": {"timestamp": "order_date", "start": "2026-10-01", "end": "2026-10-31"}}},
+      {"id": "by_manager", "type": "python", "operator": "groupby_agg", "inputs": [{"ref": "${orders}"}],
+       "params": {"group_by": ["manager", "tier"], "aggs": {"revenue": "sum"}}}
+    ]},
+    "输出": [
+      {"id": "out", "type": "sink", "outputs": ["data"], "inputs": [{"ref": "${by_manager}"}]}
+    ]
+  }
+}

@@ -13,8 +13,17 @@ data/pipeline_outputs/*
 data/pipeline_inputs/smoke_*.csv
 logs/
 
-data/insight_results/
+data/dag_outputs/*
+!data/dag_outputs/.gitkeep
+data/dag_inputs/*
+!data/dag_inputs/.gitkeep
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Local reference inputs (not for distribution)
 pipeline-demo.yaml
 Datainsight工程实现-任务列表*
+
+# 界面测试的截图等产物
+tests/e2e/artifacts/

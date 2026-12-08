@@ -1,0 +1,18 @@
+{
+  "title": "统计结论：销售额与利润的分布（表、图表、结论三项输出）",
+  "dsl": {
+    "取数": [
+      {"id": "sales", "type": "sql", "params": {
+        "table": "retail_sales", "columns": ["channel", "revenue", "profit", "discount"],
+        "timeRange": {"timestamp": "order_date", "start": "2026-10-01", "end": "2026-10-31"}}}
+    ],
+    "分析": [
+      {"id": "by_channel", "type": "python", "operator": "groupby_agg", "inputs": [{"ref": "${sales}"}],
+       "params": {"group_by": ["channel"], "aggs": {"revenue": "sum", "profit": ["sum", "mean"]}}},
+      {"id": "stats", "type": "python", "operator": "summary_stats", "inputs": [{"ref": "${sales}"}],
+       "params": {"columns": ["revenue", "profit", "discount"]}},
+      {"id": "out", "type": "sink", "outputs": ["data", "chart", "text"],
+       "inputs": [{"ref": "${by_channel}"}, {"ref": "${stats.chart}"}, {"ref": "${stats.text}"}]}
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "title": "分组统计：各大区的销售额与利润（Local 执行器）",
+  "dsl": {
+    "分析": [
+      {"id": "sales", "type": "sql", "params": {
+        "table": "retail_sales", "columns": ["region", "category", "channel", "revenue", "profit"],
+        "timeRange": {"timestamp": "order_date", "start": "2026-10-01", "end": "2026-10-31"}}},
+      {"id": "by_region", "type": "python", "operator": "groupby_agg", "inputs": [{"ref": "${sales}"}],
+       "params": {"group_by": ["region"], "aggs": {"revenue": ["sum", "count"], "profit": "sum"}}},
+      {"id": "out", "type": "sink", "outputs": ["data"], "inputs": [{"ref": "${by_region}"}]}
+    ]
+  }
+}
