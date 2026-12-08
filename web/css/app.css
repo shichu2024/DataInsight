@@ -636,6 +636,14 @@ button { cursor: pointer; }
 .engine-stage .es-time { font-size: 7px; color: var(--faint); margin-top: 2px; }
 .engine-note { margin: 8px 0 0; font-size: 8px; color: var(--faint); line-height: 1.45; }
 
+/* logical dag */
+.dag-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.dag-meta span { font-size: 8px; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 2px 6px; }
+.dag-graph { margin: 0; padding: 10px; font-family: var(--mono); font-size: 10px; line-height: 1.4; color: var(--ink-2); white-space: pre; overflow-x: auto; background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px; }
+.dag-graph.running { border-color: var(--blue); }
+.dag-graph.failed { border-color: #D96B4B; }
+.engine-note.dag-error { color: #D96B4B; }
+
 /* anomaly, quality, dataset, insight */
 .analysis-body .chart-canvas { min-height: 190px; }
 .analysis-stats { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }

@@ -15,23 +15,20 @@ class InsightAgent(BaseAgent):
         id="insight",
         name="Insight",
         title="智能数据见解",
-        description="先理解真实意图与数据，再决定分析算子、时间窗口与任务流。",
+        description="先理解真实意图与数据，再决定分析算子与时间窗口，交给逻辑 DAG 引擎执行。",
         color="#4E6E9E",
         icon="pulse",
         skills=(
             "intent_parse",
             "knowledge_search",
             "analysis_plan",
-            "scale_probe",
-            "load_analysis_data",
+            "dag_design",
+            "dag_validate",
+            "dag_execute",
             "quality_check",
             "sql_generate",
             "sql_execute",
             "present_result",
-            "pipeline_design",
-            "pipeline_validate",
-            "pipeline_execute",
-            "pipeline_sink_view",
             "anomaly_detect",
             "trend_analyze",
             "threshold_detect",
@@ -42,7 +39,7 @@ class InsightAgent(BaseAgent):
         system_prompt=(
             "你是资深零售数据分析师。先阅读用户的真实问题、时间范围与数据资产，再制定分析计划："
             "只选择与问题相关的算子，严格遵守用户窗口，不把 3 个月的问题扩成 24 个月。"
-            "必要时生成 pipeline 任务流并执行，最后基于真实统计结果给出结论与建议；不要编造数字。"
+            "分析由逻辑 DAG 引擎执行，最后基于真实的统计结果给出结论与建议；不要编造数字。"
             "遇到“查询/列出 N 个客户、商品、订单”这类明细问题，按明细链路返回原始记录，不要做 GMV 聚合。"
         ),
     )
@@ -74,7 +71,7 @@ class InsightAgent(BaseAgent):
                     "id": "plan",
                     "title": "制定分析计划",
                     "skill": "analysis_plan",
-                    "detail": "确认为明细查询，不做聚合与任务流",
+                    "detail": "确认为明细查询，不做聚合分析",
                     "icon": "brain",
                 },
                 {

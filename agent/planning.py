@@ -4,7 +4,7 @@ The insight agent no longer runs a fixed list of steps.  It first plans:
 
 * which operators are actually needed for this question,
 * which time window to analyse (the user's window always wins),
-* whether a plugin pipeline should be generated.
+* whether the analysis runs as a logical DAG on the DAG engine (always, when operators are needed).
 
 Planning prefers the model when a route is available (``llm.plan_analysis``) and
 falls back to a deterministic, intent-driven heuristic.  The resulting plan is
@@ -49,7 +49,7 @@ class AnalysisPlan:
     label: str
     goals: list[str] = field(default_factory=list)
     operators: list[str] = field(default_factory=list)
-    pipeline: bool = True
+    pipeline: bool = True     # 计划里有分析算子时为真：取数、汇总和算子由逻辑 DAG 引擎执行
     dimensions: list[str] = field(default_factory=list)
     rationale: str = ""
     source: str = "heuristic"
@@ -175,14 +175,13 @@ def _heuristic(intent: Intent, question: str) -> AnalysisPlan:
         goals.append(f"回答 {window_text} 的经营表现")
 
     dimensions = [intent.dimension] if intent.dimension else []
-    pipeline = bool(ops) and not re.search(r"只看数|仅查询|不用分析|只要数据", text)
     return AnalysisPlan(
         start=intent.date_start,
         end=intent.date_end,
         label=intent.date_label,
         goals=goals[:4],
         operators=ops,
-        pipeline=pipeline,
+        pipeline=bool(ops),
         dimensions=dimensions,
         rationale="按问题中的时间、维度与意图关键词选择算子；取数类问题不强行分析。",
         source="heuristic",
@@ -208,7 +207,6 @@ def _from_model(intent: Intent, question: str, payload: dict) -> AnalysisPlan | 
         operators = ["quality"] + operators
     goals = [str(g)[:200] for g in (payload.get("goals") or []) if str(g).strip()][:4]
     dimensions = [str(d) for d in (payload.get("dimensions") or []) if str(d).strip()][:4]
-    pipeline = bool(payload.get("pipeline", True))
     label = str(scope.get("label") or "").strip()
     return AnalysisPlan(
         start=start,
@@ -216,7 +214,7 @@ def _from_model(intent: Intent, question: str, payload: dict) -> AnalysisPlan | 
         label=label,
         goals=goals or [f"回答：{question[:60]}"],
         operators=operators,
-        pipeline=pipeline,
+        pipeline=bool(operators),
         dimensions=dimensions,
         rationale=str(payload.get("rationale") or "")[:400],
         source="llm",
@@ -243,18 +241,16 @@ def build_plan(ctx) -> tuple[AnalysisPlan, Intent]:
     if plan is None:
         plan = _heuristic(intent, question)
 
-    # Detail/list questions never run aggregate operators or pipelines.
+    # Detail/list questions never run aggregate operators, so they need no DAG.
     if intent.query_type == "rows":
         plan.operators = []
-        plan.pipeline = False
         plan.goals = [f"返回 {intent.top_n} 条{intent.entity or '订单'}明细"]
 
     # A bare quality check is not an analysis; for pure lookups keep the flow
     # short (intent → knowledge → plan → answer).
     if plan.operators == ["quality"] and not re.search(r"质量|缺失|重复|空值|校验", question):
         plan.operators = []
-    if not plan.operators:
-        plan.pipeline = False
+    plan.pipeline = bool(plan.operators)
 
     # User's explicit window always wins over model scope.
     if explicit:
@@ -305,7 +301,7 @@ def steps_for(plan: AnalysisPlan) -> list[dict]:
             "id": "plan",
             "title": "制定分析计划",
             "skill": "analysis_plan",
-            "detail": "根据意图与真实数据决定算子、窗口与任务流",
+            "detail": "根据意图与真实数据决定算子与时间窗口",
             "icon": "brain",
         },
     ]
@@ -313,57 +309,31 @@ def steps_for(plan: AnalysisPlan) -> list[dict]:
         steps.extend(
             [
                 {
-                    "id": "scale",
-                    "title": "探测数据规模并路由",
-                    "skill": "scale_probe",
-                    "detail": "按真实扫描量选择本地引擎或 Mock Spark",
-                    "icon": "routes",
+                    "id": "dag_design",
+                    "title": "生成逻辑 DAG",
+                    "skill": "dag_design",
+                    "detail": "取数、汇总、各项分析算子与写出",
+                    "icon": "split",
                 },
                 {
-                    "id": "load",
-                    "title": "读取真实数据",
-                    "skill": "load_analysis_data",
-                    "detail": "只读取用户窗口，短窗口自动回看基线",
-                    "icon": "download",
+                    "id": "dag_validate",
+                    "title": "校验 DAG",
+                    "skill": "dag_validate",
+                    "detail": "算子、引用与输出；决定执行器",
+                    "icon": "check",
+                },
+                {
+                    "id": "dag_execute",
+                    "title": "执行 DAG",
+                    "skill": "dag_execute",
+                    "detail": "引擎逐节点执行，状态实时更新",
+                    "icon": "play",
                 },
             ]
         )
     for operator in plan.operators:
         if operator in OPERATOR_STEP:
             steps.append(dict(OPERATOR_STEP[operator]))
-    if plan.pipeline:
-        steps.extend(
-            [
-                {
-                    "id": "pipeline_design",
-                    "title": "生成 Pipeline 任务流",
-                    "skill": "pipeline_design",
-                    "detail": "按计划编排读取、算子、Python 与写出插件",
-                    "icon": "split",
-                },
-                {
-                    "id": "pipeline_validate",
-                    "title": "校验任务流",
-                    "skill": "pipeline_validate",
-                    "detail": "插件、参数、DAG 与写出节点",
-                    "icon": "check",
-                },
-                {
-                    "id": "pipeline_execute",
-                    "title": "执行 Pipeline",
-                    "skill": "pipeline_execute",
-                    "detail": "拓扑执行并记录逐节点指标",
-                    "icon": "play",
-                },
-                {
-                    "id": "pipeline_sink",
-                    "title": "查看写出结果",
-                    "skill": "pipeline_sink_view",
-                    "detail": "表格、图表、文件与报告数据源",
-                    "icon": "archive",
-                },
-            ]
-        )
     steps.append(
         {
             "id": "synthesize",

@@ -64,8 +64,8 @@ def load_all() -> None:
     """Import skill modules so their decorators run."""
     from skills import (  # noqa: F401
         analytics,
+        dag_flow,
         knowledge,
-        pipeline,
         planning,
         presentation,
         report,

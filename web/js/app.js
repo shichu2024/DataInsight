@@ -745,6 +745,28 @@
         renderInspector();
         break;
       }
+      case "artifact_update": {
+        // 引擎执行期间，DAG 卡片和执行器路由卡片带着最新的节点状态原地更新。
+        const artifact = event.artifact;
+        if (!artifact || !artifact.id) break;
+        const index = state.artifacts.findIndex((a) => a.id === artifact.id);
+        if (index >= 0) state.artifacts[index] = artifact;
+        else state.artifacts.push(artifact);
+        const run = state.currentRun;
+        const old = run ? $(`.artifact-card[data-artifact-id="${cssEscape(artifact.id)}"]`, run.artifactsEl) : null;
+        if (old && isVisibleArtifact(artifact)) {
+          const holder = document.createElement("div");
+          holder.innerHTML = renderArtifact(artifact);
+          const node = holder.firstElementChild;
+          old.replaceWith(node);
+          hydrateCharts(node);
+          bindArtifactActions(node);
+        }
+        // 执行期间让 DAG 卡片保持在视野里，能看到节点逐个变成 OK。
+        if (artifact.kind === "dag" && (artifact.data || {}).status === "running") scrollBottom();
+        renderInspector();
+        break;
+      }
       case "agent_summary": {
         assistant.summaries[event.agent] = event.content || "";
         const run = state.runs[event.agent];
@@ -897,7 +919,7 @@
   function artifactShell(a, iconName, body, options) {
     const opts = options || {};
     const actions = opts.actions || "";
-    return `<section class="artifact-card ${opts.cls || ""}" data-kind="${esc(a.kind)}">
+    return `<section class="artifact-card ${opts.cls || ""}" data-kind="${esc(a.kind)}" data-artifact-id="${esc(a.id || "")}">
       <header class="artifact-head">
         <span class="art-icon" style="${opts.iconStyle || ""}">${icon(iconName || "sparkles")}</span>
         <b>${esc(a.title || opts.title || "分析结果")}</b>
@@ -919,6 +941,7 @@
       case "chart": return renderChartArtifact(a, data);
       case "table": return renderTable(a, data);
       case "engine": return renderEngine(a, data);
+      case "dag": return renderDag(a, data);
       case "anomaly": return renderAnomaly(a, data);
       case "trend": return renderTrend(a, data);
       case "threshold": return renderThreshold(a, data);
@@ -1043,6 +1066,21 @@
     </div>`);
   }
 
+  const DAG_STATUS = { designed: "已生成", validated: "校验通过", invalid: "校验未通过", running: "执行中", succeeded: "执行成功", failed: "执行失败" };
+
+  function renderDag(a, data) {
+    const status = data.status || "designed";
+    const finished = Object.keys(data.node_statuses || {}).length;
+    const meta = [`执行器 ${data.engine_label || "待路由"}`, `${finished}/${data.node_count || 0} 个节点`, DAG_STATUS[status] || status];
+    if (data.elapsed_ms != null) meta.push(fmtDuration(data.elapsed_ms));
+    const problems = [data.error && data.error.message, ...(data.violations || []).map((v) => v.message)].filter(Boolean);
+    return artifactShell(a, "split", `<div class="artifact-body">
+      <div class="dag-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
+      <pre class="dag-graph${status === "running" ? " running" : status === "failed" || status === "invalid" ? " failed" : ""}">${esc(data.graph || "")}</pre>
+      ${problems.length ? `<p class="engine-note dag-error">${esc(problems.join("；"))}</p>` : ""}
+    </div>`);
+  }
+
   function renderAnomaly(a, data) {
     const total = data.total || (data.anomalies || []).length;
     return artifactShell(a, "alert", `<div class="artifact-body analysis-body">
@@ -1134,7 +1172,7 @@
         <span class="scope-primary">${esc(data.label || "分析窗口")}</span>
         <span class="scope-range">${esc(data.start || "")} → ${esc(data.end || "")}</span>
         <span class="plan-source ${sourceCls}">${esc(source)}</span>
-        ${data.pipeline ? '<span class="scope-pipe">含任务流</span>' : '<span class="scope-pipe off">仅取数</span>'}
+        ${data.pipeline ? '<span class="scope-pipe">DAG 引擎执行</span>' : '<span class="scope-pipe off">不生成 DAG</span>'}
       </div>
       <div class="plan-goals">${goals.map((goal, i) => `<div class="plan-goal"><b>0${i + 1}</b><span>${esc(goal)}</span></div>`).join("")}</div>
       <div class="plan-ops">${ops.length ? ops.map((op) => `<span class="op-chip">${esc(OP_LABEL[op] || op)}</span>`).join("") : '<span class="op-chip muted">不额外分析</span>'}</div>

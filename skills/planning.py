@@ -33,7 +33,7 @@ def analysis_plan(ctx, args: dict) -> SkillResult:
         "data": {
             **plan,
             "operator_labels": labels,
-            "pipeline_label": "生成任务流" if plan.get("pipeline") else "不生成任务流",
+            "pipeline_label": "由 DAG 引擎执行" if plan.get("pipeline") else "不生成 DAG",
         },
     }
     ctx.artifact(artifact, "insight")

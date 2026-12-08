@@ -53,17 +53,14 @@ def main() -> int:
           f"{intent.get('query_type')}/{intent.get('entity')}")
     check("nl2sql source=llm", sql.get("source") == "llm", str(sql.get("source")))
 
-    print("\n[insight plan + pipeline + synthesis]")
+    print("\n[insight plan + DAG + synthesis]")
     final = collect("分析近 3 个月 GMV 的异常和趋势", ["insight"])
     arts = final.get("artifacts") or []
     plan = next((a["data"] for a in arts if a["kind"] == "analysis_plan"), {})
-    pipe = next((a["data"] for a in arts if a["kind"] == "pipeline_plan"), {})
-    run = next((a["data"] for a in arts if a["kind"] == "pipeline_run"), {})
+    dag = next((a["data"] for a in arts if a["kind"] == "dag"), {})
     board = next((a["data"] for a in arts if a["kind"] == "insight_board"), {})
     check("plan source=llm", plan.get("source") == "llm", str(plan.get("source")))
-    check("pipeline blueprint=llm", pipe.get("strategy") == "llm", str(pipe.get("strategy")))
-    check("pipeline executed", bool(run.get("ok")) and (run.get("counts") or {}).get("error", 1) == 0,
-          str(run.get("counts")))
+    check("dag executed", dag.get("status") == "succeeded", str(dag.get("status")))
     check("board reflection", bool(board.get("model_reflection")), str(board.get("model_reflection")))
 
     print("\n[report deck]")
