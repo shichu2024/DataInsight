@@ -84,7 +84,7 @@ intent_parse
 - 指标、维度、时间、过滤器全部显式化，便于用户审查。
 - v1.4 起 `intent_parse` 在规则解析后调用模型复核，支持 `query_type=rows`（查询 N 个客户/商品/订单），避免把明细问题误判成 GMV。
 - v1.3 起 `sql_generate` 使用 LLM 推理 NL2SQL：模型拿到表列、指标口径、窗口与真实枚举值，返回 SQL + 指标/维度/图表；随后做 SQL Guard、表白名单、窗口合规、别名与维度校验。任一步失败回退确定性模板，并在 SQL 卡标注来源与原因。
-- v1.5 起 Pipeline 设计改为“模型选分支 + 确定性构建”：模型只决定 monthly/daily/category/contribution/forecast，构建器保证 DAG 与列语义正确；报告 `deck_design` 也会由模型生成 7 页结论式标题。
+- 报告 `deck_design` 由模型生成 7 页结论式标题。
 
 ### Insight Agent
 
@@ -101,9 +101,8 @@ intent_parse
 - 用哪个执行器由引擎路由决定（含 python 节点的 DAG 不能路由到 QE）；路由结论和每个节点的状态实时推给界面。
 - 所有统计量由登记在引擎里的算子（numpy/pandas）计算，模型只在计划与综合阶段可选参与。
 - 每个算子独立注册，可单独运行、替换或组合。
-- v1.1 起，算子同时以 Pipeline 插件形式暴露，任务流可独立执行、回放与扩展；见 [PIPELINE.md](PIPELINE.md) 与 [DESIGN.md](../DESIGN.md) 第 20 章。
 - v1.2 起，步骤由 `agent/planning.py` 生成：显式时间窗口不会被扩大，取数类问题不会强行分析。
-- v1.5 起，“查询 N 个客户/商品/订单”在见解 Agent 内走明细分支：`sql_generate → sql_execute → present_result`，跳过聚合算子与 Pipeline。
+- v1.5 起，“查询 N 个客户/商品/订单”在见解 Agent 内走明细分支：`sql_generate → sql_execute → present_result`，跳过聚合算子，不生成 DAG。
 
 ### Report Agent
 
@@ -190,19 +189,16 @@ Spark 是本地 Mock：分区、阶段、Executor 数量、Shuffle 描述都是�
 | 知识检索无命中 | 返回索引文档 + 低分提示 |
 | SQL 校验失败 | 步骤标记 error，下游跳过呈现 |
 | 分析样本不足 | 跳过该算子，返回 `ok=False` |
-| Pipeline 校验失败 | 任务流标记 error，不执行；详细 issues 进入 artifact |
-| Pipeline 节点失败 | 该节点 error，下游 skipped，其余继续；`pipeline_run.ok=false` |
-| Python 插件超时/违规 | 节点 error，返回原因；不影响其他节点 |
-| 自定义插件代码非法 | 注册返回 400，或执行时节点 error |
+| DAG 校验未通过 | 不执行；DAG 卡片列出违规项 |
+| DAG 节点失败 | 该节点及依赖它的节点失败；DAG 卡片显示失败原因 |
 | 报告渲染失败 | 报告 Agent 标记错误，保留前序产物 |
 | SSE 客户端断开 | 服务端继续完成并保存，用户可回看历史 |
 
 ## 11. 可扩展点
 
 - 新增 Skill：`@skill` + Agent plan 插槽。
-- 新增 Pipeline 插件：`@plugin` + `ParamSpec`，自动进入目录与设计器。
-- 注册自定义插件：`POST /api/pipeline/custom`，无需改代码。
+- 新增分析方法：在 `agent/insight_operators.py` 登记算子，并在 `agent/insight_dag.py` 里加到对应子任务。
 - 新增 Agent：实现 `BaseAgent` 并注册；Orchestrator 会按 `DEFAULT_ORDER` 编排。
 - 新增数据源：替换 `server/warehouse.py`，保留 `query()` 接口即可。
 - 接入真实 Spark：把引擎里 Spark 执行器的客户端替换为真实的远端客户端，事件协议不变。
-- 封装 DSH plugin：将 `server/` 作为 host service，将 `skills/` 注册为 DSH skill provider，将 `pipeline/` 注册为插件提供方，将三个 Agent 注册为 preset。
+- 封装 DSH plugin：将 `server/` 作为 host service，将 `skills/` 注册为 DSH skill provider，将三个 Agent 注册为 preset。

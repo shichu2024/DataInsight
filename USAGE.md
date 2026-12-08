@@ -275,11 +275,10 @@ $env:DEEPSEEK_MODEL = "Qwen2.5-14B-Instruct"
 | SQL 生成 | **是（v1.3）** | LLM 基于表列、口径与窗口推理 NL2SQL；校验失败回退模板 |
 | 数据查询 | 否 | 只读 SQLite |
 | 异常/趋势/阈值/预测 | 否 | numpy/pandas 确定性计算 |
-| Pipeline 编排 | **是（可选）** | 生成任务流 JSON，随后全量校验，失败回退模板 |
 | 洞察综合 | **是（可选）** | headline + recommendations |
 | PPT 渲染 | 否 | ppt-master 模板 + 统计数据 |
 
-配置 Key 后，不会把 SQL 生成交给模型，因此不会出现“模型编造表名/指标”的风险；模型只在统计结果之后做语言层面的反思与建议。Pipeline 编排同样受控：模型只输出插件名与参数，运行前必须通过注册表、参数、DAG 三重校验。
+配置 Key 后，不会把 SQL 生成交给模型，因此不会出现“模型编造表名/指标”的风险；模型只在统计结果之后做语言层面的反思与建议。分析计划同样受控：模型只选择算子和时间窗口，生成的 DAG 在执行前必须通过引擎校验。
 
 如果希望模型参与意图解析或 SQL 生成，需要扩展 [agent/llm.py](agent/llm.py) 与对应 Skill，参见 [DESIGN.md](DESIGN.md) 第 8.1.3 节。
 
@@ -340,7 +339,7 @@ headers = {
 ```text
 真实意图 + 时间范围 + 数据资产
   → 选择算子（anomaly/trend/threshold/contribution/forecast/quality）
-  → 决定是否生成 Pipeline
+  → 决定是否由 DAG 引擎执行分析
   → 决定分析窗口
   → 按计划生成步骤列表
 ```
@@ -395,17 +394,10 @@ v1.3 起，SQL 生成由模型推理完成，不再是“意图结构体 → 模
 |---|---|---|
 | 意图 | 复核 query_type、实体、指标、维度、时间 | 规则解析 |
 | NL2SQL | 结合表列/口径/窗口生成 SQL | 模板 SQL |
-| 分析计划 | 选择算子、窗口、是否生成任务流 | 启发式计划 |
-| Pipeline | 选择分支（月度/日粒度/品类/贡献/预测） | 模板任务流 |
+| 分析计划 | 选择算子、窗口、解释推理依据 | 启发式计划 |
 | 洞察综合 | headline 与建议 | 本地规则结论 |
 | 报告叙事 | 7 页结论式标题 | 模板标题 |
 | 统计/图表/PPT | 不交给模型，保证可复现 | — |
-
-关闭 Pipeline 的模型编排：
-
-```powershell
-$env:DATAINSIGHT_PIPELINE_LLM="0"
-```
 
 全链路验证：
 
@@ -413,7 +405,7 @@ $env:DATAINSIGHT_PIPELINE_LLM="0"
 python scripts/smoke_llm_chain.py
 ```
 
-输出会逐项检查 `intent.source=llm`、`sql.source=llm`、`analysis_plan.source=llm`、`pipeline_plan.strategy=llm`、`pipeline_run.ok`、`insight_board.model_reflection`、`deck_outline.source=llm`。没有可用模型时脚本打印 `SKIP`。
+输出会逐项检查 `intent.source=llm`、`sql.source=llm`、`analysis_plan.source=llm`、`dag.status=succeeded`、`insight_board.model_reflection`、`deck_outline.source=llm`。没有可用模型时脚本打印 `SKIP`。
 
 你可以这样验证：
 
@@ -939,138 +931,15 @@ if os.environ.get("DATAINSIGHT_QUERY_BACKEND") == "http":
 4. 保留 `json_chat()` 的 JSON 解析与 fallback。
 5. 不要把 Provider 鉴权逻辑放进前端。
 
-### 6.7 Pipeline 插件扩展
+### 6.7 扩展分析方法（登记算子）
 
-智能见解 Agent 的分析由逻辑 DAG 引擎执行，新增分析方法的做法是登记一个算子（见 `docs/DAG_ENGINE.md` 的 4.1 节）。`pipeline/` 目录里的插件任务流是旧实现，见解 Agent 已不再使用，`/api/pipeline/*` 仍然可用，是否下线待定。
+智能见解的分析由逻辑 DAG 引擎执行，新增一种分析方法就是登记一个算子，分三步：
 
-#### 6.7.1 查看现有插件
+1. 在 `agent/insight_operators.py` 里登记算子：写计算函数，并在 `SPECS` 里声明它的参数和输出列。引擎按声明的内容做校验和执行，不关心业务含义。
+2. 在 `agent/insight_dag.py` 里把算子加进对应的子任务（`DAILY_OPERATORS` 或 `MONTHLY_OPERATORS`）。
+3. 在 `agent/insight_planner.py` 的 `ANALYSES` 里说明什么问题会选到它，再按 [docs/SKILLS.md](docs/SKILLS.md) 的方式新增一个读取其结论的技能。
 
-```powershell
-# 全部插件（含标准参数）
-Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/plugins | ConvertTo-Json -Depth 6
-
-# 自定义插件文件
-Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/custom
-```
-
-UI 侧在右侧面板的“数据资产”里可以看到插件统计；对话中的任务流卡片会展示每个节点及其参数。
-
-#### 6.7.2 新增标准算子插件
-
-在 `pipeline/operators.py` 中追加：
-
-```python
-from pipeline.model import ParamSpec
-from pipeline.registry import PluginOutput, plugin
-
-@plugin(
-    "inventory_turnover",
-    "库存周转",
-    "operator",
-    "按 SKU 计算库存周转天数",
-    params=[
-        ParamSpec("stock", "库存字段", "column", default="stock_qty"),
-        ParamSpec("sales", "销量字段", "column", default="units"),
-        ParamSpec("days", "统计天数", "integer", default=30, min=1, max=365),
-    ],
-    tags=["inventory", "operator"],
-    category="inventory",
-)
-def inventory_turnover(node, inputs, ctx):
-    frame = inputs[0].frame.copy()
-    stock = frame[node.params["stock"]]
-    sales = frame[node.params["sales"]]
-    frame["turnover_days"] = (stock / sales.replace(0, pd.NA) * int(node.params["days"])).round(1)
-    return PluginOutput(
-        frame=frame,
-        metrics={"avg_turnover": float(frame["turnover_days"].mean())},
-        note="库存周转天数已生成",
-    )
-```
-
-重启后自动出现在 `/api/pipeline/plugins`，设计器可按需引用。
-
-#### 6.7.3 新增读取插件
-
-```python
-@plugin("parquet_source", "Parquet 读取", "source", "读取 data/ 下 parquet",
-        params=[ParamSpec("path", "路径", "string", required=True)],
-        tags=["read", "parquet"], category="source")
-def parquet_source(node, inputs, ctx):
-    import pandas as pd
-    from config import DATA_DIR
-    path = (DATA_DIR / node.params["path"]).resolve()
-    frame = pd.read_parquet(path)
-    return PluginOutput(frame=frame, metrics={"rows": len(frame), "source": "parquet"})
-```
-
-#### 6.7.4 注册自定义 Python 插件
-
-无需改代码，通过 API 注册，立即生效：
-
-```powershell
-$body = @{
-  name = "pct_change_demo"
-  title = "环比变化"
-  description = "计算数值字段的环比百分比"
-  params = @(@{ name = "column"; label = "字段"; type = "column"; default = "revenue" })
-  code = @"
-col = params.get('column') or 'revenue'
-df = df.copy()
-values = pd.to_numeric(df[col], errors='coerce')
-df['pct_change'] = (values.pct_change() * 100).round(2)
-result = df[['pct_change']].fillna(0)
-metrics = {'max_abs_pct': float(result['pct_change'].abs().max())}
-"@
-  tags = @("custom", "change")
-} | ConvertTo-Json -Depth 5
-
-Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/custom -Method Post `
-  -ContentType 'application/json' -Body $body
-```
-
-注册后：
-
-- `GET /api/pipeline/plugins` 中出现 `pct_change_demo`，`kind=custom`，参数为 `column`；
-- 可在 `POST /api/pipeline/run` 的节点里直接引用；
-- 持久化在 `data/custom_plugins.json`，重启后仍存在；
-- `DELETE /api/pipeline/custom/pct_change_demo` 可删除。
-
-安全限制：禁止 `import os/sys/subprocess`、`__dunder__`、`eval/exec/open`，执行超时默认 8 秒。
-
-#### 6.7.5 编写一个任务流
-
-```json
-{
-  "pipeline": {
-    "name": "region_rollup",
-    "nodes": [
-      {"id": "src", "plugin": "warehouse_sql", "params": {"preset": "region"}, "inputs": []},
-      {"id": "rank", "plugin": "rank_values", "params": {"by": "revenue"}, "inputs": ["src"]},
-      {"id": "sink", "plugin": "csv_sink", "params": {"name": "region_rank"}, "inputs": ["rank"]}
-    ]
-  }
-}
-```
-
-```powershell
-Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/run -Method Post `
-  -ContentType 'application/json' -Body (Get-Content .\pipeline.json -Raw)
-```
-
-响应包含逐节点状态、耗时、行数、指标与文件下载 URL。
-
-#### 6.7.6 配置项
-
-| 变量 | 默认 | 说明 |
-|---|---|---|
-| `DATAINSIGHT_PIPELINE_SAMPLE` | `12` | sink 预览行数 |
-| `DATAINSIGHT_PIPELINE_MAX_NODES` | `40` | 单条任务流节点上限 |
-| `DATAINSIGHT_PIPELINE_PY_TIMEOUT` | `8000` | Python 插件超时（毫秒） |
-
-输出目录：`data/pipeline_outputs/`；输入目录：`data/pipeline_inputs/`。
-
-详细插件清单与契约见 [docs/PIPELINE.md](docs/PIPELINE.md)。
+引擎的规则和见解流程的分工见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md) 的 4.1 节。
 
 ### 6.8 扩展配置检查清单
 
@@ -1101,7 +970,6 @@ Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/run -Method Post `
 - 启动参数与模型路由（provider/model/source，不含 token）；
 - 每次 chat：会话、Agent、字符数、耗时、artifact 数；
 - Agent 与每一步 skill：状态、耗时、摘要；
-- Pipeline 每节点：id、插件、状态、行数、耗时、错误；
 - 模型调用：provider/model/耗时/字符数（不记录 prompt 正文）；
 - 慢查询（> 800ms）；
 - 所有异常堆栈。
@@ -1111,7 +979,7 @@ Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/run -Method Post `
 ```powershell
 # API
 Invoke-RestMethod "http://127.0.0.1:8765/api/logs?limit=50" | ConvertTo-Json -Depth 5
-Invoke-RestMethod "http://127.0.0.1:8765/api/logs?level=WARNING&q=pipeline"
+Invoke-RestMethod "http://127.0.0.1:8765/api/logs?level=WARNING&q=dag"
 
 # 下载
 Invoke-WebRequest "http://127.0.0.1:8765/api/logs/download" -OutFile datainsight.log
@@ -1177,37 +1045,22 @@ Get-ChildItem data\reports
 
 历史会话的 payload 应包含 `runs`、`artifacts`。
 
-### 7.6 Pipeline
+### 7.6 DAG 引擎
 
 ```powershell
-# 插件目录
-(Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/plugins).summary
-
-# 校验
-$body = '{"question":"分析近 12 个月 GMV 的异常与趋势","llm":false}'
-Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/validate -Method Post `
-  -ContentType 'application/json' -Body $body
-
-# 执行
-$run = Invoke-RestMethod http://127.0.0.1:8765/api/pipeline/run -Method Post `
-  -ContentType 'application/json' -Body $body
-$run.ok
-$run.run.counts
-$run.run.files
+# 引擎目录：算子、逻辑表、执行器、校验规则、示例
+$catalog = Invoke-RestMethod http://127.0.0.1:8765/api/dag/catalog
+$catalog.operators.Count
 ```
 
 期望：
 
-- `summary.plugin_count` ≥ 33；
-- `validate.ok = true`，节点数 ≥ 10；
-- `run.ok = true`，`counts.error = 0`；
-- `run.files` 至少一个，`url` 可直接下载；
-- 对话中出现任务流卡、校验卡、执行时间线、Python 代码卡与写出结果。
+- 目录可以读取，算子数量 ≥ 4；
+- 问一个分析问题（例如“分析最近三个月销售额的趋势和异常”），对话中出现 DAG 卡片，节点状态逐个变为完成，最后显示“执行成功”。
 
 ```powershell
 # 一键回归
-python scripts/smoke_pipeline.py
-python scripts/smoke_test_pipeline.py
+python -m pytest -q
 ```
 
 ---
@@ -1227,11 +1080,6 @@ python scripts/smoke_test_pipeline.py
 | 表注册了但查询报 no such table | 物理表不存在 | 建表，或从 schema 移除 |
 | 字段类型不匹配 | schema 类型与物理表不一致 | 对齐类型 |
 | 报告 404 | `app.db` 里的 URL 对应文件被删 | 重新生成报告 |
-| Pipeline 校验失败 | 插件名错、参数缺失、环路、缺 sink | 看 `pipeline_validation` 卡的 issues |
-| Python 节点报错 | 代码语法、字段不存在、超时 | 看 `pipeline_run` 中该节点的 error |
-| 自定义插件不可用 | 文件损坏、代码含禁用语法 | 检查 `data/custom_plugins.json` 与 400 响应 |
-| 写出文件 404 | `data/pipeline_outputs/` 被清理 | 重新运行任务流 |
-| 任务流节点过多 | 问题包含多个主题 | 收窄问题，或设置 `DATAINSIGHT_PIPELINE_MAX_NODES` |
 | 端口占用 | 已有进程 | `.\run.ps1 -Port 8766` |
 | 页面无历史 | `app.db` 被清空 | 重新运行 seed 或正常使用 |
 | SQL 被拒绝 | 包含注释/写操作/多语句 | 只使用单条 SELECT |
@@ -1284,8 +1132,8 @@ Invoke-RestMethod http://127.0.0.1:8765/api/health
 # 表资产
 (Invoke-RestMethod http://127.0.0.1:8765/api/bootstrap).dataset.tables
 
-# Pipeline 插件统计
-(Invoke-RestMethod http://127.0.0.1:8765/api/bootstrap).pipeline
+# DAG 引擎概况
+(Invoke-RestMethod http://127.0.0.1:8765/api/bootstrap).dag
 
 # 重建 Demo 数仓（会丢原数仓）
 python scripts/seed_data.py --force
@@ -1296,9 +1144,6 @@ python scripts/seed_demo.py
 # HTTP 冒烟
 python scripts/smoke_test.py
 
-# Pipeline 冒烟
-python scripts/smoke_pipeline.py
-python scripts/smoke_test_pipeline.py
 ```
 
 ### 10.2 关键文件
@@ -1312,29 +1157,26 @@ python scripts/smoke_test_pipeline.py
 | `server/schema.py` | 表列语义元数据 |
 | `server/warehouse.py` | 只读查询网关 |
 | `agents/*.py` | 子 Agent |
-| `pipeline/` | 插件模型、注册表、引擎、设计器、读取/算子/Python/写出 |
-| `skills/*.py` | 24 个 Skill |
+| `skills/*.py` | 21 个 Skill |
 | `skills/ppt_master_engine.py` | PPT 渲染 |
 | `web/js/app.js` | 前端渲染与交互 |
 | `data/app.db` | 会话/消息/artifact |
 | `data/warehouse.db` | 数仓 |
-| `data/custom_plugins.json` | 自定义 Python 插件 |
-| `data/pipeline_outputs/` | 任务流写出文件 |
 
 ### 10.3 相关文档
 
 - [README.md](README.md)：项目概览与快速启动。
 - [DESIGN.md](DESIGN.md)：完整设计，含远程 API、知识/Schema 注入、管理 API、安全与部署。
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：架构补充与事件序列。
-- [docs/PIPELINE.md](docs/PIPELINE.md)：Pipeline 插件运行时、插件清单、API 与安全模型。
+- [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)：逻辑 DAG 引擎的接入、DSL 速查、接口与验证。
 - [docs/SKILLS.md](docs/SKILLS.md)：Skill 目录与扩展方式。
 
 ---
 
 ## 11. 一句话总结
 
-- **远程 API**：设置 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`，重启；参与洞察综合与 pipeline 编排，失败自动回退。
+- **远程 API**：设置 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL`、`DEEPSEEK_MODEL`，重启；参与分析计划与洞察综合，失败自动回退。
 - **知识注入**：在 `knowledge/` 新增带 frontmatter 的 `.md`，重启；BM25 自动索引。
 - **表列注入**：在 `server/schema.py` 的 `TABLE_META` 注册表/列/同义词，同时建物理表，重启。
-- **Pipeline 扩展**：在 `pipeline/` 增加插件，或在 `data/custom_plugins.json` / `POST /api/pipeline/custom` 注册自定义插件，无需改主流程。
+- **分析方法扩展**：在 `agent/insight_operators.py` 登记算子，并在 `agent/insight_dag.py` 和 `agent/insight_planner.py` 里接上，见 6.7 节。
 - **扩展**：新增 Skill/Agent/数据源/报告模板/Provider；生产再接入远程 Knowledge/Catalog/Query Gateway 与管理 API。

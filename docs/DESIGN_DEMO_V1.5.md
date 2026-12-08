@@ -1896,13 +1896,13 @@ def inventory_turnover(ctx, args):
 - 项目 README: `README.md`
 - 架构补充: `docs/ARCHITECTURE.md`
 - 技能目录: `docs/SKILLS.md`
-- Pipeline 插件运行时: `docs/PIPELINE.md`
+- Pipeline 插件运行时: `docs/archive/PIPELINE.md`
 
 ---
 
 ## 20. Pipeline 插件运行时（v1.1 扩展）
 
-本章是 v1.1 新增能力，完整操作手册与插件清单见 [docs/PIPELINE.md](docs/PIPELINE.md)。
+本章是 v1.1 新增能力，完整操作手册与插件清单见 [docs/archive/PIPELINE.md](docs/archive/PIPELINE.md)。
 
 ### 20.1 动机
 

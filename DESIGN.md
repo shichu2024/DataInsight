@@ -1050,11 +1050,9 @@ Alarm / Change 关联到 Device/Port/Link
 | Agent Loop / 自适应计划 | `agent/loop.py`、`agent/planning.py` | ChatBI | 抽为 Planner + Loop，增加异步 |
 | Skill 注册表 | `agent/registry.py` | ChatBI | 保留为内部能力 |
 | NL2SQL | `skills/sql.py` | ChatBI + OneQuery | 拆成逻辑 DAG 生成与 OneQuery SQL/AI 编译 |
-| Pipeline 插件/引擎 | `pipeline/*` | ChatBI + Engine | ChatBI 生成标准 Pipeline；Engine 执行；OneQuery 改写 |
-| 执行路由/长任务 | `pipeline/engine.py`、app 流式 | ChatBI | 抽为 Execution Orchestrator |
+| 逻辑 DAG 引擎 | `dag_engine/`、`server/dag_api.py` | ChatBI + Engine | 校验、路由、执行已在 Demo 中落地，执行器目前是本地替身 |
+| 执行路由/长任务 | `dag_engine/router/`、app 流式 | ChatBI | 抽为 Execution Orchestrator |
 | SQL Guard | `tools/sql_guard.py` | OneQuery | 改写后安全校验 |
-| Python 插件沙箱 | `pipeline/python_plugin.py` | Engine + Local Skill | 升级容器隔离 |
-| Sink | `pipeline/sinks.py` | ChatBI + Engine | 逻辑 sink 与物理写出分离 |
 | 报告 | `skills/report.py` | ChatBI | 接逻辑 DAG 输出 |
 | 运行日志 | `server/logging_setup.py` | 共享 | 统一 trace 协议 |
 | SQLite 数仓 | `server/warehouse.py` | Engine | 本地开发 Connector |
@@ -1248,7 +1246,7 @@ v3.1–v3.3 的分层 Demo（`layered/`、`onequery/`、`compute_engine/`、`/ap
 | [docs/METRIC_RELATIONS.md](docs/METRIC_RELATIONS.md) | 指标关系、知识规则与根因探索 |
 | [docs/archive/LAYERED_ARCHITECTURE.md](docs/archive/LAYERED_ARCHITECTURE.md) | 分层方案、47 项技术穿刺、任务拆分（已归档） |
 | [docs/DESIGN_DEMO_V1.5.md](docs/DESIGN_DEMO_V1.5.md) | v1.5 单服务 Demo 完整设计存档（算法/接口/实现） |
-| [docs/PIPELINE.md](docs/PIPELINE.md) | 当前 Demo Pipeline 实现 |
+| [docs/archive/PIPELINE.md](docs/archive/PIPELINE.md) | v1.1 的插件任务流实现（已归档） |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Demo 代码架构 |
 | [USAGE.md](USAGE.md) | Demo 使用说明 |
 

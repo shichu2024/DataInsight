@@ -30,23 +30,6 @@ All skills are registered with the `@skill` decorator in `agent/registry.py` and
 
 The insight agent does not load data or compute statistics itself. `dag_design` turns the plan into a logical DAG, the `dag_engine` runs it (SQL node → daily/monthly summary → analysis operators → sink), and the operator skills only read `ctx.get("dag_outputs")` and render artifacts. The operators live in `agent/insight_operators.py` and are registered into the engine with `insight_operators.register(builtin_registry())` (`server/dag_service.py`). A new analysis therefore needs an operator registered there plus a mapping in `agent/insight_dag.py`; see [DAG_ENGINE.md](DAG_ENGINE.md).
 
-## Pipeline plugins (legacy)
-
-The plugin task flow below is no longer used by the insight agent; `/api/pipeline/*` still serves it. Whether to retire it is an open question.
-
-Pipeline plugins are registered with `@plugin` in `pipeline/registry.py`, not `@skill`.
-They are the executable units of the insight task flow:
-
-| Kind | Count | Location |
-|---|---|---|
-| `source` | 5 | `pipeline/sources.py` |
-| `operator` | 20 | `pipeline/operators.py` |
-| `python` | 1 | `pipeline/python_plugin.py` |
-| `custom` | 2 built-in | `pipeline/custom.py` + `data/custom_plugins.json` |
-| `sink` | 5 | `pipeline/sinks.py` |
-
-See [PIPELINE.md](PIPELINE.md) for the full catalog, parameter schemas, API and security model.
-
 ## Adding a skill
 
 ```python

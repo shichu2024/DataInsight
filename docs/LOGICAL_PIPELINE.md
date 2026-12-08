@@ -1033,7 +1033,9 @@ ChatBI 的 Planner 负责生成逻辑 DAG：
 
 ---
 
-## 13. 与当前 Demo Pipeline 的映射
+## 13. 与早期 Demo 插件任务流的映射
+
+> 早期 Demo 的插件任务流（`pipeline/` 目录和 `/api/pipeline/*`）已从工程移除，当前实现是逻辑 DAG 引擎，见 [DAG_ENGINE.md](DAG_ENGINE.md)。下表保留作为设计过程的记录。
 
 | 当前 Demo | 目标层 | 处理 |
 |---|---|---|

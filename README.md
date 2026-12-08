@@ -92,17 +92,10 @@ http://127.0.0.1:8765/?ask=分析近24个月GMV的异常与趋势，并生成PPT
 |---|---|
 | 对话入口、多子 Agent 选择、历史 | 会话侧栏、Agent 多选、流式事件、历史回看、置顶/删除/搜索 |
 | **复用 Harness 大模型** | 自动读取 `$DSH_HOME` 账号 token 与 profile 默认模型，无需再配 API Key |
-| **自适应分析计划** | 先规划再执行：按真实意图决定算子、时间窗口与任务流，短问题不强行分析 |
+| **自适应分析计划** | 先规划再执行：按真实意图决定算子与时间窗口，短问题不强行分析 |
 | 智能数据查询 | 知识检索 → 表列召回 → **LLM 推理 NL2SQL**（校验/窗口合规，失败回退模板）→ SQLite → KPI/图表/表格；支持“查询 10 个客户”这类明细/列表查询 |
 | 智能数据见解 | 计划驱动的工作流、异常、趋势、动态阈值、贡献度、预测；明细问题走 rows 链路 |
 | **运行日志** | 滚动文件 + 控制台 + 内存环形缓冲，`/api/logs` 与 UI 实时查看 |
-| **Pipeline 任务流** | 把意图编译成插件 DAG：读取 → 算子 → Python → 写出，逐节点可回放；模型选分支，确定性构建 |
-| **插件体系** | 5 读取 / 20 算子 / 1 Python / 自定义 / 5 写出，共 33 个，均声明标准参数 |
-| **自定义 Python 插件** | 暴露名称与参数，持久化到 `data/custom_plugins.json`，API 可增删 |
-| **写数据与查看** | 表格、图表、JSON/CSV 文件下载、报告数据源 |
-| 动态算力路由 | 扫描行数 ≥ 120,000 自动下推 Mock Spark，展示 Scan/Aggregate/Shuffle/Collect |
-| 智能报告 | 汇总 → 7 页叙事设计（模型生成标题）→ 原生 PPTX → 校验；复用 ppt-master 设计规范 |
-| 公共能力 | 三个 Agent 共享知识检索、表列检索、查询网关与指标口径 |
 | **逻辑 DAG 引擎** | 独立的 `dag_engine/`：DSL 解析、规则校验、字符 DAG 图、执行器路由（QE / Local / Spark）、事件流、结果存储 |
 | **DAG 工作台** | 编辑或载入 DSL、校验并看图、实时查看节点状态、查看和下载输出、回看运行记录 |
 | **DAG 接口** | `/api/dag/*`：目录、校验、画图、运行、实时推送、规划、运行记录、输出下载、保存输入 |
@@ -114,7 +107,7 @@ http://127.0.0.1:8765/?ask=分析近24个月GMV的异常与趋势，并生成PPT
 | **DSH 插件** | Host bundle，5 个 tool：catalog / plan / plan_run / run / run_status |
 | Agent Loop | Plan → Act（skill）→ Observe（artifact）→ Reflect（结论） |
 | Skill/Subagent 注册 | Python 装饰器注册表 + Agent 注册表，可插拔扩展 |
-| 让大模型推理 | 规划、pipeline 编排与洞察综合可调用模型；不可用时自动回退本地规则 |
+| 让大模型推理 | 规划与洞察综合可调用模型；不可用时自动回退本地规则 |
 
 ## 3. 界面
 
@@ -127,12 +120,6 @@ http://127.0.0.1:8765/?ask=分析近24个月GMV的异常与趋势，并生成PPT
 | ![报告卡](docs/screenshots/report-card.png) | ![PPT 摘要页](docs/screenshots/slide-summary.png) |
 
 ![异常检测与动态阈值](docs/screenshots/anomaly-chart.png)
-
-| Pipeline 任务流（插件 DAG） | 逐节点执行与指标 |
-|---|---|
-| ![任务流](docs/screenshots/pipeline-plan.png) | ![执行结果](docs/screenshots/pipeline-run.png) |
-
-![写出结果查看](docs/screenshots/pipeline-sinks.png)
 
 ## 4. 架构
 
@@ -182,29 +169,13 @@ Orchestrator ──────────────── 依赖编排：Que
 ### 4.3 Insight Agent 的长工作流
 
 ```text
-意图拆解 → 知识检索 → 规模探测 → 多粒度加载 → 质量检查
-        → Pipeline 设计 → Pipeline 校验 → Pipeline 执行 → 写出查看
-        → 异常检测 → 趋势分析 → 动态阈值 → 贡献度 → 预测 → 洞察综合
+意图拆解 → 知识检索 → 分析计划 → DAG 生成 → DAG 校验 → DAG 执行
+        → 质量检查 → 异常检测 → 趋势分析 → 动态阈值 → 贡献度 → 预测 → 洞察综合
 ```
 
-Pipeline 任务流把同一套分析能力变成可组合、可回放的插件 DAG：
+分析计划会被生成为一个逻辑 DAG，由 `dag_engine` 校验、选择执行器并执行；趋势、异常、阈值这些分析方法登记为引擎算子，对话里的 DAG 卡片在节点开始和结束时原地更新状态。
 
-```text
-warehouse_sql(monthly) ─┬─ rolling_stats ─┐
-                        ├─ zscore_anomaly ─┼─ python_transform ─ chart_sink
-                        ├─ trend_fit ──────┤                   └─ table_sink
-                        └─ forecast_linear ┘                   └─ json_sink
-```
-
-- **读取插件**：数仓 SQL、CSV、内联、远程 API、上下文复用。
-- **算子插件**：过滤、聚合、滚动、异常、趋势、阈值、贡献、预测、透视等 20 个。
-- **Python 插件**：执行生成代码，输出代码卡与指标；AST 白名单 + 受限内置 + 超时。
-- **自定义插件**：名称 + 参数 + 代码，注册后即可被任务流引用。
-- **写出插件**：表格、图表、JSON/CSV 文件、报告数据源，均可在对话内查看。
-
-详细说明见 [docs/PIPELINE.md](docs/PIPELINE.md)。
-
-逻辑 DAG 引擎的接入方式见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)，DSH 集成见 [docs/DSH_INTEGRATION.md](docs/DSH_INTEGRATION.md)，需求分析见 [docs/INSIGHT_REQUIREMENTS.md](docs/INSIGHT_REQUIREMENTS.md)，后续任务清单见 [docs/PRODUCT_BACKLOG_20261118.md](docs/PRODUCT_BACKLOG_20261118.md)，结果集复用见 [docs/RESULT_INSIGHT.md](docs/RESULT_INSIGHT.md)，指标关系与根因见 [docs/METRIC_RELATIONS.md](docs/METRIC_RELATIONS.md)，元数据本体见 [docs/METADATA_ONTOLOGY.md](docs/METADATA_ONTOLOGY.md)，任务拆分见 [docs/TASK_PLANNING.md](docs/TASK_PLANNING.md)，网络运维场景见 [docs/NETOPS_SCENARIOS.md](docs/NETOPS_SCENARIOS.md)，任务板见 [docs/spike_board.csv](docs/spike_board.csv)。早期的分层实现文档保留在 [docs/archive/](docs/archive/)。
+![智能见解的 DAG 执行](docs/screenshots/chat-insight-dag.png)
 
 - **异常检测**：同星期基线残差 + MAD 稳健 Z-score + IQR 交叉验证；另做连续 3 天、低于 28 天中位数 32% 的水平偏移检测。
 - **趋势分析**：最小二乘、同比、年化趋势、动量、季节指数。
@@ -212,6 +183,8 @@ warehouse_sql(monthly) ─┬─ rolling_stats ─┐
 - **贡献度**：分析窗口前后半段品类增量拆解。
 - **预测**：线性趋势 × 月度季节因子，输出未来 3 个月与 ±1.5σ 区间。
 - **Spark Mock**：扫描行数 ≥ 120,000 时展示 8 个分区、Executor、Shuffle 阶段；计算仍在本机完成，但路由决策与阶段是真实的。
+
+逻辑 DAG 引擎的接入方式见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)，DSH 集成见 [docs/DSH_INTEGRATION.md](docs/DSH_INTEGRATION.md)，需求分析见 [docs/INSIGHT_REQUIREMENTS.md](docs/INSIGHT_REQUIREMENTS.md)，后续任务清单见 [docs/PRODUCT_BACKLOG_20261118.md](docs/PRODUCT_BACKLOG_20261118.md)，结果集复用见 [docs/RESULT_INSIGHT.md](docs/RESULT_INSIGHT.md)，指标关系与根因见 [docs/METRIC_RELATIONS.md](docs/METRIC_RELATIONS.md)，元数据本体见 [docs/METADATA_ONTOLOGY.md](docs/METADATA_ONTOLOGY.md)，任务拆分见 [docs/TASK_PLANNING.md](docs/TASK_PLANNING.md)，网络运维场景见 [docs/NETOPS_SCENARIOS.md](docs/NETOPS_SCENARIOS.md)，任务板见 [docs/spike_board.csv](docs/spike_board.csv)。已下线实现的设计文档保留在 [docs/archive/](docs/archive/)。
 
 ### 4.4 Report Agent 与 ppt-master
 
@@ -256,7 +229,6 @@ warehouse_sql(monthly) ─┬─ rolling_stats ─┐
 | `DATAINSIGHT_DEMO_DELAY_MS` | `110` | 步骤动效间隔；设为 0 关闭 |
 | `DATAINSIGHT_SPARK_THRESHOLD` | `120000` | 本地/Spark 路由阈值 |
 | `DATAINSIGHT_LLM` | `auto` | `0`/`off` 禁用模型边缘 |
-| `DATAINSIGHT_PIPELINE_LLM` | `1` | `0` 关闭 Pipeline 的模型分支选择 |
 | `DEEPSEEK_API_KEY` | — | 可选：显式 API Key（优先于 Harness 账号） |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 显式 API Key 模式下的模型 |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/chat/completions` | OpenAI 兼容端点 |
@@ -298,7 +270,6 @@ $env:DEEPSEEK_API_KEY="sk-..."
 - **意图复核**：规则解析后由模型确认 query_type（聚合/明细）、实体、指标与维度；
 - **NL2SQL**：基于表列、指标口径与时间窗口推理 SQL（v1.3）；校验失败回退模板；
 - **分析计划**：选择算子、确认时间窗口、解释推理依据；
-- **Pipeline 编排**：模型选择任务流分支（月度/日粒度/品类/贡献/预测），确定性构建器生成可执行 DAG；`DATAINSIGHT_PIPELINE_LLM=0` 可关闭；
 - **洞察综合**：生成 headline 与建议（数字仍来自本地统计）；
 - **报告叙事**：生成 7 页结论式标题，数字与图表仍由本地计算。
 
@@ -313,7 +284,7 @@ $env:DEEPSEEK_API_KEY="sk-..."
 Invoke-RestMethod "http://127.0.0.1:8765/api/logs?limit=50" | ConvertTo-Json -Depth 5
 
 # 按级别/关键字过滤
-Invoke-RestMethod "http://127.0.0.1:8765/api/logs?level=WARNING&q=pipeline"
+Invoke-RestMethod "http://127.0.0.1:8765/api/logs?level=WARNING&q=dag"
 
 # 下载日志文件
 Invoke-WebRequest "http://127.0.0.1:8765/api/logs/download" -OutFile datainsight.log
@@ -325,7 +296,7 @@ UI：侧栏「运行日志」→ 实时列表、级别过滤、搜索、下载�
 
 | Method | Path | 说明 |
 |---|---|---|
-| `GET` | `/api/bootstrap` | Agent 目录、数据资产、知识库、运行时、插件统计 |
+| `GET` | `/api/bootstrap` | Agent 目录、数据资产、知识库、运行时、DAG 引擎概况 |
 | `GET` | `/api/conversations` | 历史列表 |
 | `POST` | `/api/conversations` | 新建会话 |
 | `GET` | `/api/conversations/{id}` | 完整消息与 artifacts |
@@ -335,22 +306,7 @@ UI：侧栏「运行日志」→ 实时列表、级别过滤、搜索、下载�
 | `GET` | `/api/reports/{file}` | 下载 PPTX |
 | `GET` | `/api/logs` | 最近日志（`limit` / `level` / `q`） |
 | `GET` | `/api/logs/download` | 下载日志文件 |
-| `GET` | `/api/pipeline/plugins` | 插件目录（含标准参数） |
-| `GET` | `/api/pipeline/plugins/{name}` | 单个插件定义 |
-| `GET` | `/api/pipeline/custom` | 自定义插件列表 |
-| `POST` | `/api/pipeline/custom` | 注册/更新自定义插件 |
-| `DELETE` | `/api/pipeline/custom/{name}` | 删除自定义插件 |
-| `POST` | `/api/pipeline/validate` | 校验 `{question}` 或 `{pipeline}` |
-| `POST` | `/api/pipeline/run` | 校验并执行任务流 |
-| `GET` | `/api/pipeline/outputs/{file}` | 下载写出文件 |
-
-Pipeline 示例：
-
-```powershell
-curl.exe -s -X POST http://127.0.0.1:8765/api/pipeline/run `
-  -H "Content-Type: application/json" `
-  -d '{"question":"分析近 24 个月 GMV 的异常与趋势","llm":false}'
-```
+DAG 接口（目录、校验、画图、运行、运行记录等）见 [docs/DAG_ENGINE.md](docs/DAG_ENGINE.md)。
 
 `POST /api/chat` 请求：
 
@@ -398,15 +354,14 @@ dag_engine/             逻辑 DAG 引擎（DSL、校验、字符图、路由、
 dsh-plugin/             DSH Host bundle（catalog / plan / plan_run / run / run_status tools）
 agent/                  loop, context, orchestrator, NLU, 自适应计划, 规划器, 总结, DSH 配置, LLM edge
 agents/                 Query / Insight / Report subagents
-pipeline/               插件模型、注册表、引擎、设计器、读取/算子/Python/写出
-skills/                 registry + shared + analytics + planning + pipeline + report + ppt engine
+skills/                 registry + shared + analytics + planning + dag_flow + report + ppt engine
 server/                 warehouse, SQLite store, BM25 knowledge, schema catalog, logging, dag_api / dag_service
-knowledge/              9 篇指标/字典/规则/playbook/pipeline
+knowledge/              指标、数据字典、业务规则与 playbook
 web/                    vanilla JS SPA, SVG charts, markdown renderer, DAG 工作台（dag.html）
 scripts/                seed warehouse, seed demo history, smoke tests
 scripts/dev/            CDP / DOM / 几何验证工具
-docs/                   architecture, pipeline, screenshots；archive/ 是早期的分层实现文档
-data/                   warehouse.db, app.db, reports/, pipeline_outputs/, dag_outputs/, dag_inputs/
+docs/                   architecture, DAG_ENGINE, screenshots；archive/ 是已下线实现的文档
+data/                   warehouse.db, app.db, reports/, dag_outputs/, dag_inputs/
 logs/                   datainsight.log（滚动日志）
 ```
 
@@ -443,17 +398,10 @@ node scripts/dev/test_dsh_plugin.mjs
 # 端到端 Agent 冒烟
 python scripts/smoke_agent.py "查询 2026 年各品类销售额" query
 
-# Pipeline 单元级冒烟（设计 / 校验 / 执行 / 安全 / 环路 / 自定义插件）
-python scripts/smoke_pipeline.py
-
-# Pipeline HTTP 冒烟（目录 / 校验 / 运行 / 下载 / 自定义插件 / CSV 往返）
-python scripts/smoke_test_pipeline.py
-
 # 全链路 HTTP 冒烟（含日志断言）
 python scripts/smoke_test.py
 
-# 浏览器 DOM / 几何审计（可选，需 Chrome 远程调试，见 scripts/dev/README.md）
-python scripts/dev/dom_audit.py "http://127.0.0.1:8765/#c=conv_xxx"
+# 浏览器界面审计（可选，需 Chrome 远程调试，见 scripts/dev/README.md）
 python scripts/dev/ui_audit.py "http://127.0.0.1:8765/#c=conv_xxx"
 
 # 服务健康
@@ -464,8 +412,7 @@ curl http://127.0.0.1:8765/api/health
 
 - 数仓连接只读（SQLite `mode=ro` + `query_only=ON`）。
 - SQL 双层守卫：只允许单条 `SELECT/WITH`，拒绝注释、写操作、SQLite 元数据；自动追加 `LIMIT`。
-- Python 插件多层防护：AST 白名单、受限内置函数、执行超时、输出行数上限；不构成强沙箱，多租户需子进程/容器隔离。
-- 报告、Pipeline 输出文件名白名单与路径穿越防护。
+- 报告文件名白名单与路径穿越防护。
 - 日志不记录 token、API Key；仅记录模型名、耗时与错误摘要。
 - 演示数据为合成数据，不包含真实客户信息。
 - 模型边缘失败时自动回退到本地确定性推理，不阻塞分析。
