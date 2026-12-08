@@ -951,14 +951,7 @@
       case "quality": return renderQuality(a, data);
       case "dataset": return renderDataset(a, data);
       case "report": return renderReport(a, data);
-      case "pipeline_plan": return renderPipelinePlan(a, data);
       case "analysis_plan": return renderAnalysisPlan(a, data);
-      case "pipeline_validation": return renderPipelineValidation(a, data);
-      case "pipeline_run": return renderPipelineRun(a, data);
-      case "pipeline_sink": return renderPipelineSink(a, data);
-      case "pipeline_sinks": return renderPipelineSinks(a, data);
-      case "python_code": return renderPythonCode(a, data);
-      case "plugin_catalog": return renderPluginCatalog(a, data);
       default:
         return "";
     }
@@ -1138,21 +1131,6 @@
     return artifactShell(a, "database", `<div class="artifact-body"><div class="dataset-stats"><div><b>${data.monthly}</b><span>月份</span></div><div><b>${data.daily}</b><span>天</span></div><div><b>${data.categories}</b><span>品类</span></div><div><b>${esc(data.engine === "spark" ? "Spark" : "Local")}</b><span>引擎</span></div></div><div class="dataset-range">${esc(data.range || "")}</div></div>`);
   }
 
-  // ------------------------------------------------------------- pipeline
-  const PIPE_KIND_ICON = { source: "database", operator: "activity", python: "code", custom: "sparkles", sink: "archive" };
-  const PIPE_KIND_COLOR = { source: "#4E6E9E", operator: "#0E7C66", python: "#7A6FB5", custom: "#B08D57", sink: "#D96B4B" };
-  const PIPE_KIND_LABEL = { source: "数据读取", operator: "分析算子", python: "Python", custom: "自定义", sink: "写出" };
-  const PIPE_SPECS = {};
-  let pipeSpecSeq = 0;
-
-  function pipeSpecToken(spec) {
-    const token = `pipe_spec_${++pipeSpecSeq}`;
-    PIPE_SPECS[token] = spec;
-    return token;
-  }
-
-  function pipeKindClass(kind) { return `pipe-kind-${kind || "operator"}`; }
-
   const OP_LABEL = {
     quality: "数据质量",
     anomaly: "异常检测",
@@ -1180,169 +1158,6 @@
       ${data.model_note ? `<p class="plan-note">规划模型：${esc(data.model_note)}</p>` : ""}
     </div>`);
   }
-
-  function renderParamsBadges(params) {
-    const entries = Object.entries(params || {}).filter(([, v]) => v !== "" && v != null && !(Array.isArray(v) && !v.length));
-    if (!entries.length) return "";
-    return entries.slice(0, 4).map(([k, v]) => {
-      const text = Array.isArray(v) ? v.join(",") : String(v);
-      return `<span title="${esc(k)}=${esc(text)}">${esc(k)}=${esc(text.length > 18 ? text.slice(0, 16) + "…" : text)}</span>`;
-    }).join("");
-  }
-
-  function renderPipelinePlan(a, data) {
-    const nodes = data.nodes || [];
-    const edges = data.edges || [];
-    const kinds = data.kinds || {};
-    const groups = ["source", "operator", "python", "custom", "sink"].filter((k) => kinds[k]);
-    const strategy = data.strategy || "template";
-    // Column layout: group nodes by distance from the sources.
-    const level = {};
-    nodes.forEach((n) => { level[n.id] = 0; });
-    for (let pass = 0; pass < 8; pass += 1) {
-      let changed = false;
-      nodes.forEach((n) => {
-        (n.inputs || []).forEach((src) => {
-          if (level[src] != null && level[n.id] < level[src] + 1) { level[n.id] = level[src] + 1; changed = true; }
-        });
-      });
-      if (!changed) break;
-    }
-    const columns = {};
-    nodes.forEach((n) => { (columns[level[n.id]] = columns[level[n.id]] || []).push(n); });
-    const levels = Object.keys(columns).map(Number).sort((x, y) => x - y);
-    const flow = levels.map((lv, index) => `
-      <div class="pipe-col">${columns[lv].map((node) => `
-        <div class="pipe-node ${pipeKindClass(node.kind)}" style="--k:${PIPE_KIND_COLOR[node.kind] || "#0E7C66"}" title="${esc(node.description || "")}">
-          <b>${esc(node.title)}</b>
-          <span class="pn-plugin">${esc(node.plugin)}</span>
-          <div class="pn-params">${renderParamsBadges(node.params)}</div>
-        </div>`).join("")}
-      </div>${index < levels.length - 1 ? '<div class="pipe-arrow">→</div>' : ""}`).join("");
-    const legend = groups.map((kind) => `<span><i style="background:${PIPE_KIND_COLOR[kind]}"></i>${PIPE_KIND_LABEL[kind]} ${kinds[kind]}</span>`).join("");
-    return artifactShell(a, "split", `<div class="artifact-body">
-      <div class="pipe-plan-meta">
-        <span class="pipe-strategy ${strategy}">${strategy === "llm" ? "模型生成" : strategy === "imported" ? "导入配置" : "模板生成"}</span>
-        <span class="pipe-legend">${legend}</span>
-        <span class="pipe-count">${nodes.length} 节点 · ${edges.length} 条依赖</span>
-      </div>
-      <div class="pipe-flow-wrap"><div class="pipe-flow">${flow}</div></div>
-      <p class="pipe-note">${esc(data.reason || data.description || "任务流按依赖拓扑执行；同一列内的节点互不依赖。")}</p>
-    </div>`);
-  }
-
-  function renderPipelineValidation(a, data) {
-    const checks = data.checks || [];
-    const issues = data.issues || [];
-    const warnings = data.warnings || [];
-    return artifactShell(a, "shield", `<div class="artifact-body">
-      <div class="pipe-checks">${checks.map((c) => `<div class="pipe-check ${c.pass ? "" : "fail"}"><span class="pc-icon">${icon(c.pass ? "check" : "x")}</span>${esc(c.label)}</div>`).join("")}</div>
-      ${issues.length || warnings.length ? `<div class="pipe-issues">${issues.map((i) => `<div class="pipe-issue">${esc(i.node ? i.node + " · " : "")}${esc(i.message)}</div>`).join("")}${warnings.map((w) => `<div class="pipe-issue warn">${esc(w.node ? w.node + " · " : "")}${esc(w.message)}</div>`).join("")}</div>` : `<p class="pipe-note">${data.node_count} 个节点全部通过静态校验，可安全执行。</p>`}
-    </div>`);
-  }
-
-  function renderPipelineRun(a, data) {
-    const nodes = data.nodes || [];
-    const counts = data.counts || {};
-    const ok = data.ok !== false;
-    const rows = nodes.map((node) => {
-      const metrics = Object.entries(node.metrics || {}).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).slice(0, 4);
-      const params = Object.entries(node.params || {}).filter(([, v]) => v !== "" && v != null).slice(0, 8);
-      const statusIcon = node.status === "done" ? "check" : node.status === "error" ? "x" : "chevron-right";
-      return `<div class="pipe-row ${esc(node.status)}" data-pipe-row style="--k:${PIPE_KIND_COLOR[node.kind] || "#0E7C66"}">
-        <span class="pipe-dot">${icon(statusIcon)}</span>
-        <span class="pipe-row-body">
-          <span class="pipe-row-head"><b>${esc(node.title)}</b><span class="pr-plugin">${esc(node.plugin)}</span>${params.length ? '<button class="pipe-toggle" data-pipe-toggle>参数</button>' : ""}<span class="pr-time">${node.rows_out ? fmtNumber(node.rows_out, 0) + " 行 · " : ""}${fmtDuration(node.duration_ms)}</span></span>
-          <span class="pipe-row-detail">${esc(node.note || node.error || "")}${node.kind === "sink" && node.files && node.files.length ? ` · ${node.files.length} 个文件` : ""}</span>
-          ${metrics.length ? `<span class="pipe-row-metrics">${metrics.map(([k, v]) => `<span>${esc(k)} ${esc(typeof v === "number" ? Number(v).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) : v)}</span>`).join("")}</span>` : ""}
-          ${params.length ? `<span class="pipe-row-params">${params.map(([k, v]) => `<span>${esc(k)}=${esc(String(Array.isArray(v) ? v.join(",") : v).slice(0, 40))}</span>`).join("")}</span>` : ""}
-          ${node.error ? `<span class="pipe-row-error">${esc(node.error)}</span>` : ""}
-        </span>
-      </div>`;
-    }).join("");
-    return artifactShell(a, "play", `<div class="artifact-body">
-      <div class="pipe-run-summary">
-        <div class="pipe-stat ${ok ? "ok" : "bad"}"><b>${ok ? "成功" : "有失败"}</b><span>运行状态</span></div>
-        <div class="pipe-stat"><b>${counts.done || 0}/${counts.total || 0}</b><span>节点完成</span></div>
-        <div class="pipe-stat"><b>${counts.sink || 0}</b><span>写出结果</span></div>
-        <div class="pipe-stat"><b>${counts.python || 0}</b><span>Python 节点</span></div>
-        <div class="pipe-stat"><b>${fmtDuration(data.duration_ms)}</b><span>总耗时</span></div>
-      </div>
-      <div class="pipe-timeline">${rows}</div>
-    </div>`);
-  }
-
-  function sinkTableView(table) {
-    if (!table || !table.rows || !table.rows.length) return `<div class="pipe-empty">暂无预览数据</div>`;
-    const columns = (table.columns || []).filter((c) => c.key !== "_one");
-    return `<div class="data-table-wrap"><table class="data-table"><thead><tr>${columns.map((c) => `<th class="${c.type === "number" ? "num" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead><tbody>${table.rows.map((row) => `<tr>${columns.map((c) => `<td class="${c.type === "number" ? "num" : ""}">${esc(formatCell(row[c.key], c))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
-  }
-
-  function renderPipelineSink(a, data) {
-    const sink = data.sink;
-    if (sink === "chart" && data.spec) {
-      return artifactShell(a, "chart", `<div class="artifact-body chart-card"><div class="chart-canvas" data-spec-token="${pipeSpecToken(data.spec)}"></div></div>`);
-    }
-    if (sink === "file" && data.file) {
-      return artifactShell(a, "archive", `<div class="artifact-body">
-        <div class="sink-file"><span class="sf-icon">${icon("download")}</span><span><b>${esc(data.file.filename)}</b><span>${(data.file.bytes / 1024).toFixed(1)} KB · ${esc(data.file.kind.toUpperCase())}</span></span><a class="sink-download" href="${esc(data.file.url)}" download>${icon("download")}下载</a></div>
-        ${sinkTableView(data.table)}
-      </div>`);
-    }
-    return artifactShell(a, "table", `<div class="artifact-body">${sinkTableView(data.table)}${data.note ? `<p class="pipe-note">${esc(data.note)}</p>` : ""}</div>`);
-  }
-
-  function renderPipelineSinks(a, data) {
-    const entries = data.entries || [];
-    if (!entries.length) return artifactShell(a, "archive", `<div class="artifact-body"><div class="pipe-empty">没有写出结果</div></div>`);
-    const tabs = entries.map((entry, i) => `<button class="sink-tab ${i === 0 ? "active" : ""}" data-sink-tab="${i}">${esc(entry.title)}<span class="st-kind">${esc(entry.sink || "")}</span></button>`).join("");
-    const panels = entries.map((entry, i) => {
-      let body = "";
-      if (entry.sink === "chart" && entry.spec) {
-        body = `<div class="chart-canvas" data-spec-token="${pipeSpecToken(entry.spec)}"></div>`;
-      } else if (entry.file) {
-        body = `<div class="sink-file"><span class="sf-icon">${icon("download")}</span><span><b>${esc(entry.file.filename)}</b><span>${(entry.file.bytes / 1024).toFixed(1)} KB · ${esc((entry.file.kind || "file").toUpperCase())}</span></span><a class="sink-download" href="${esc(entry.file.url)}" download>${icon("download")}下载</a></div>${sinkTableView(entry.table)}`;
-      } else {
-        body = sinkTableView(entry.table);
-      }
-      return `<div class="sink-panel ${i === 0 ? "active" : ""}" data-sink-panel="${i}">${body}</div>`;
-    }).join("");
-    return artifactShell(a, "archive", `<div class="artifact-body">
-      <div class="sink-tabs">${tabs}</div>
-      ${panels}
-      <p class="pipe-note">${entries.length} 个写出结果${data.files && data.files.length ? `，${data.files.length} 个文件可在下载后复用` : ""}。</p>
-    </div>`);
-  }
-
-  function renderPythonCode(a, data) {
-    const metrics = data.metrics || {};
-    const chips = Object.entries(metrics).filter(([, v]) => ["string", "number", "boolean"].includes(typeof v)).slice(0, 5)
-      .map(([k, v]) => `<span>${esc(k)} ${esc(typeof v === "number" ? Number(v).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) : v)}</span>`).join("");
-    return artifactShell(a, "code", `<div class="code-card">
-      <div class="code-toolbar"><span class="cd-dot"></span><span>${esc(data.plugin || "python_transform")} · ${data.rows_out || 0} 行输出</span><div class="cd-meta"><em>${esc(data.description || "")}</em><button class="code-copy" data-copy="${esc(data.code)}">${icon("copy")}复制</button></div></div>
-      <pre class="code-body">${highlightPython(data.code || "")}</pre>
-      ${chips ? `<div class="sink-tabs" style="padding:8px 12px 10px;border-top:1px solid rgba(255,255,255,.06)">${chips}</div>` : ""}
-    </div>`);
-  }
-
-  function renderPluginCatalog(a, data) {
-    const groups = data.groups || [];
-    return artifactShell(a, "layers", `<div class="artifact-body">
-      <div class="plugin-groups">${groups.map((group) => `
-        <div><div class="plugin-group-head"><i style="background:${PIPE_KIND_COLOR[group.kind] || "#0E7C66"}"></i>${esc(group.label)}<span>${group.plugins.length} 个</span></div>
-        <div class="plugin-chips">${group.plugins.map((p) => `<span class="plugin-chip" title="${esc(p.description)}">${esc(p.name)}<em>${p.params.length}</em></span>`).join("")}</div></div>`).join("")}
-      </div>
-      <p class="pipe-note">参数数量为插件声明的标准参数；插件清单可通过 <code>/api/pipeline/plugins</code> 获取。</p>
-    </div>`);
-  }
-
-  function highlightPython(code) {
-    return esc(code)
-      .replace(/(^|\n)(\s*)(#.*)/g, (m, br, sp, c) => `${br}${sp}<span style="color:#6f8f81">${c}</span>`)
-      .replace(/\b(import|from|def|return|if|else|elif|for|in|while|try|except|raise|with|as|and|or|not|None|True|False|lambda|class)\b/g, '<span style="color:#e3b56c">$1</span>')
-      .replace(/(&#39;|&quot;)([^&]*?)(&#39;|&quot;)/g, '<span style="color:#9fd2b8">$1$2$3</span>');
-  }
-
 
   function renderReport(a, data) {
     const slides = data.preview || [];
@@ -1459,27 +1274,8 @@
       if (canvas._hydrated) return;
       canvas._hydrated = true;
       const token = canvas.dataset.specToken;
-      const spec = specStore[token] || PIPE_SPECS[token];
+      const spec = specStore[token];
       if (spec) window.Charts.render(canvas, spec);
-    });
-    $$(".pipe-row", root).forEach((row) => {
-      const toggle = $("[data-pipe-toggle]", row);
-      if (toggle && !toggle._bound) {
-        toggle._bound = true;
-        toggle.addEventListener("click", () => row.classList.toggle("open"));
-      }
-    });
-    $$("[data-sink-tab]", root).forEach((tab) => {
-      if (tab._bound) return;
-      tab._bound = true;
-      tab.addEventListener("click", () => {
-        const body = tab.closest(".artifact-body");
-        const index = tab.dataset.sinkTab;
-        $$(".sink-tab", body).forEach((t) => t.classList.toggle("active", t === tab));
-        $$(".sink-panel", body).forEach((panel) => panel.classList.toggle("active", panel.dataset.sinkPanel === index));
-        const active = $(`[data-sink-panel="${index}"]`, body);
-        if (active) hydrateChartsPatched(active);
-      });
     });
   }
 
@@ -1511,7 +1307,7 @@
       const stepHtml = steps.length ? `<div class="inspector-steps">${steps.map((s) => `<div class="inspector-step ${esc(s.status || "pending")}"><i></i><span>${esc(s.title)}</span><small>${s.status === "running" ? "…" : s.duration_ms != null ? fmtDuration(s.duration_ms) : ""}</small></div>`).join("")}</div>` : "";
       return `<div class="inspector-agent"><div class="inspector-agent-head"><span class="agent-dot" style="background:${agentColor(id)}"></span>${esc(agentMeta(id).title)}<span class="status ${run.status === "running" ? "running" : run.status === "done" ? "done" : ""}">${statusLabel}</span></div><div class="step-micro"><span>${done}/${steps.length || "—"}</span><span class="step-micro-bar"><span class="step-micro-fill" style="width:${progress}%"></span></span><span>${progress}%</span></div>${stepHtml}</div>`;
     }).join("") : "";
-    const chartKinds = ["chart", "anomaly", "trend", "threshold", "contribution", "forecast", "pipeline_sink"];
+    const chartKinds = ["chart", "anomaly", "trend", "threshold", "contribution", "forecast"];
     els.inspectorBody.innerHTML = `
       <div class="inspector-section"><div class="inspector-label">当前运行 <b>${anyRunning ? "LIVE" : allDone ? "DONE" : "IDLE"}</b></div>${planHtml || `<div class="inspector-tip">发送问题后，这里会实时显示 Agent 计划、步骤与完成度。点击任意历史对话可回看产物。</div>`}</div>
       ${runsHtml ? `<div class="inspector-section"><div class="inspector-label">Agent 状态</div>${runsHtml}</div>` : ""}
@@ -1529,14 +1325,10 @@
       ${engineData ? `<div class="asset-card"><div class="asset-card-head">${icon("routes")}算力路由<span>${engineData.engine === "spark" ? "MOCK SPARK" : "LOCAL"}</span></div><p>${esc(engineData.reason)}</p><div class="asset-cols"><span>${engineData.partition_count} 分区</span><span>${esc(engineData.size_label)}</span><span>${engineData.rows.toLocaleString()} 行</span></div></div>` : `<div class="asset-card"><div class="asset-card-head">${icon("cloud")}算力路由<span>READY</span></div><p>扫描行数超过 120,000 时自动下推到 Mock Spark；小数据量留在本地 SQLite + pandas。</p></div>`}
       <div class="inspector-tip">知识库 <b>${b.knowledge.documents}</b> 篇 · ${Object.keys(b.knowledge.categories || {}).length} 个分类 · 表列语义层覆盖 ${b.dataset.tables.length} 张表。</div>
     </div>
-    <div class="inspector-section"><div class="inspector-label">Pipeline 插件</div>
-      <div class="asset-card"><div class="asset-card-head">${icon("split")}插件市场<span>${(b.pipeline && b.pipeline.plugin_count) || 0} PLUGINS</span></div>
-        <p>读取、算子、Python、自定义与写出插件均声明标准参数，可被任务流直接编排。</p>
-        <div class="asset-cols">${Object.entries((b.pipeline && b.pipeline.kinds) || {}).map(([kind, count]) => `<span>${esc((b.pipeline.kind_labels || {})[kind] || kind)} ${count}</span>`).join("")}</div>
-      </div>
-      <div class="asset-card"><div class="asset-card-head">${icon("sparkles")}自定义插件<span>${((b.pipeline && b.pipeline.custom) || []).length}</span></div>
-        <p>${((b.pipeline && b.pipeline.custom) || []).map((n) => esc(n)).join(" · ") || "暂无自定义插件"}</p>
-        <div class="asset-cols"><span>data/custom_plugins.json</span><span>POST /api/pipeline/custom</span></div>
+    <div class="inspector-section"><div class="inspector-label">DAG 引擎</div>
+      <div class="asset-card"><div class="asset-card-head">${icon("split")}逻辑 DAG 引擎<span>${esc((b.dag && b.dag.status) || "")}</span></div>
+        <p>分析计划生成为逻辑 DAG，由引擎校验、选择执行器并执行；新增分析方法的做法是登记一个算子。</p>
+        <div class="asset-cols"><span>${(b.dag && b.dag.examples) || 0} 个示例</span><a href="/dag.html">DAG 工作台</a></div>
       </div>
     </div>
     <div class="inspector-section"><div class="inspector-label">表资产</div>${b.dataset.tables.map((t) => `<div class="asset-card"><div class="asset-card-head">${icon("table")}${esc(t.label)}<span>${fmtNumber(t.rows, 0)} 行</span></div><p>${esc(t.description)}</p><div class="asset-cols"><span>${esc(t.grain)}</span><span>${t.columns} columns</span><span>${esc(t.name)}</span></div></div>`).join("")}</div>
@@ -1620,7 +1412,7 @@
         <span class="log-auto" id="logAuto">自动刷新</span>
       </div>
       <div class="log-stats" id="logStats"></div>
-      <div class="log-list" id="logList"><div class="pipe-empty">加载中…</div></div>`;
+      <div class="log-list" id="logList"><div class="log-empty">加载中…</div></div>`;
     openModal({ title: "运行日志", subtitle: "logs/datainsight.log · 实时环形缓冲 + 文件", body, wide: true });
 
     const levelEl = $("#logLevel", els.modalRoot);
@@ -1633,7 +1425,7 @@
         renderLogEntries(data);
       } catch (err) {
         const list = $("#logList", els.modalRoot);
-        if (list) list.innerHTML = `<div class="pipe-empty">日志读取失败：${esc(err.message)}</div>`;
+        if (list) list.innerHTML = `<div class="log-empty">日志读取失败：${esc(err.message)}</div>`;
       }
     };
     const bindRefresh = () => {
@@ -1658,7 +1450,7 @@
     }
     const entries = data.entries || [];
     if (!entries.length) {
-      list.innerHTML = `<div class="pipe-empty">暂无日志</div>`;
+      list.innerHTML = `<div class="log-empty">暂无日志</div>`;
       return;
     }
     list.innerHTML = entries
