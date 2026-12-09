@@ -10,7 +10,7 @@ from dag_engine.clients.api_client import ApiClient, HttpApiClient
 from dag_engine.clients.file_reader import FileReader, LocalFileReader
 from dag_engine.clients.pipeline_manager import (DatasetStore, InMemoryDatasetStore, InProcessPipelineManager,
                                                  PipelineManager, ResultSync)
-from dag_engine.clients.qe_client import QEClient, SqliteQEClient, empty_client
+from dag_engine.clients.qe_client import QEClient, HttpQEClient, SqliteQEClient, empty_client
 from dag_engine.clients.result_store import InMemoryResultStore, LocalResultStore, ResultStore
 from dag_engine.dsl.validator import ValidationOptions
 from dag_engine.operators.builtin import builtin_registry
@@ -55,14 +55,24 @@ class EngineConfig:
     def create(cls, *, output_dir: str | Path, db_path: str | Path | None = None, table_map: Mapping[str, str] | None = None,
                file_root: str | Path = ".", allowed_file_dirs: tuple[str, ...] = ("data",),
                api_base_url: str = "", api_token: str | None = None, allowed_api_prefixes: tuple[str, ...] = (),
-               registry: OperatorRegistry | None = None, **limits: int) -> EngineConfig:
-        """为当前项目生成配置：本地数据文件作为数仓和文件目录，本地目录作为各类存储的替身。"""
+               registry: OperatorRegistry | None = None, qe_base_url: str = "", qe_token: str | None = None,
+               **limits: int) -> EngineConfig:
+        """为当前项目生成配置：本地数据文件作为数仓和文件目录，本地目录作为各类存储的替身。
+
+        QE 的来源二选一：给了 `qe_base_url` 就按 QE 的接口约定通过网络调用，否则用 `db_path` 生成进程内的替身。
+        """
         output = Path(output_dir)
         hofs = LocalResultStore(output / "hofs")
         operators = registry or builtin_registry()
+        if qe_base_url:
+            qe: QEClient = HttpQEClient(qe_base_url, token=qe_token)
+        elif db_path:
+            qe = SqliteQEClient(db_path, table_map)
+        else:
+            qe = empty_client()
         return cls(
             registry=operators,
-            qe=SqliteQEClient(db_path, table_map) if db_path else empty_client(),
+            qe=qe,
             api=HttpApiClient(api_base_url, token=api_token, allowed_prefixes=allowed_api_prefixes) if api_base_url else None,
             files=LocalFileReader(file_root, allowed_file_dirs),
             result_stores={"qe": LocalResultStore(output / "hdfs"), "local": hofs, "spark": hofs, "default": hofs},

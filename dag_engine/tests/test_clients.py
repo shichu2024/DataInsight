@@ -13,8 +13,9 @@ from dag_engine.clients.api_client import DEFAULT_MAX_BYTES, HttpApiClient
 from dag_engine.clients.file_reader import LocalFileReader
 from dag_engine.clients.pipeline_manager import (CopySync, InMemoryDatasetStore, InProcessPipelineManager, LocalDatasetStore,
                                                  NullSync, pipeline_text)
-from dag_engine.clients.qe_client import SqliteQEClient, empty_client
+from dag_engine.clients.qe_client import DEFAULT_MAX_BYTES as DEFAULT_QE_MAX_BYTES, HttpQEClient, SqliteQEClient, empty_client
 from dag_engine.clients.result_store import InMemoryResultStore, LocalResultStore, check_name, preview, to_json_text
+from dag_engine.config import EngineConfig
 from dag_engine.errors import DagError
 from dag_engine.operators.builtin import builtin_registry
 
@@ -54,6 +55,94 @@ def test_empty_qe_client_refuses_every_call():
     qe = empty_client()
     raises_code(lambda: qe.execute("SELECT 1", max_rows=1), "QE_UNAVAILABLE")
     raises_code(lambda: qe.estimate("SELECT 1"), "QE_UNAVAILABLE")
+
+
+# ---------------------------------------------------------------- 通过接口调用 QE
+
+QE_URI = "/rest/dte/v1/queryengine/query/sql"
+QE_DATA = {"severity": "NOT_ANALYSED", "suggestion": "Not analysed",
+           "columns": {"id": {"type": "BIGINT"}, "name": {"type": "string"}},
+           "results": [{"id": 101, "name": "Mill"}, {"id": 102, "name": None}], "queryId": "q1", "marker": None}
+
+
+def qe_opener(**response):
+    """QE 接口的替身：把预设的内容包成 ResponseInfo。默认是成功的一次响应。"""
+    status = response.pop("status", 200)
+    opener = FakeOpener()
+    opener.status, opener.payload = status, json.dumps(
+        {"retCode": 0, "retInfo": "SUCCESS", "i18nKey": None, "data": QE_DATA, **response}).encode("utf-8")
+    return opener
+
+
+def test_http_qe_posts_the_query_in_the_documented_shape():
+    opener = qe_opener()
+    client = HttpQEClient("http://qe.example/", token="secret", opener=opener, timeout=3)
+    frame = client.execute("select id,name from t where id > ?", max_rows=10, routing=[{"dataSourceName": "t"}])
+    assert frame["id"].tolist() == [101, 102] and frame["name"].tolist()[:1] == ["Mill"] and pd.isna(frame["name"][1])
+    assert frame.columns.tolist() == ["id", "name"] and client.name == "http" and client.timeout == 3
+    request = opener.requests[0]
+    assert request.full_url == "http://qe.example" + QE_URI and request.get_method() == "POST"
+    assert json.loads(request.data) == {"query": "select id,name from t where id > ?", "routingPolicy": [{"dataSourceName": "t"}],
+                                        "context": {"limit": 11}}
+    assert request.get_header("Content-type") == "application/json" and request.get_header("Accept") == "application/json"
+    assert request.get_header("Authorization") == "Bearer secret"
+    client.execute("SELECT 1", max_rows=5)
+    assert json.loads(opener.requests[1].data) == {"query": "SELECT 1", "routingPolicy": [], "context": {"limit": 6}}
+
+
+def test_http_qe_estimates_the_size_with_a_count_query():
+    client = HttpQEClient("http://qe.example", opener=qe_opener(data={"results": [{"count": 7}]}))
+    assert client.estimate('SELECT * FROM "fact"') == 7
+    assert json.loads(client._open.requests[0].data) == {"query": 'SELECT COUNT(*) FROM (SELECT * FROM "fact")', "context": {"limit": 1}}
+    assert HttpQEClient("http://qe.example", opener=qe_opener(data={"results": []})).estimate("SELECT 1") == 0
+
+
+def test_http_qe_refuses_results_over_the_limit():
+    client = HttpQEClient("http://qe.example", opener=qe_opener(data={**QE_DATA, "results": QE_DATA["results"] * 2}))
+    raises_code(lambda: client.execute("SELECT 1", max_rows=2), "ROW_LIMIT")
+    # 多取一行用来判断是否超限，所以请求的行数是上限加一。
+    assert json.loads(client._open.requests[0].data)["context"] == {"limit": 3}
+
+
+@pytest.mark.parametrize("opener, detail", [
+    (qe_opener(status=500, retCode=2001, retInfo="bad sql", i18nKey="qe.sql", data=None), "状态码 500，retCode=2001，retInfo='bad sql'"),
+    (qe_opener(retCode=1, retInfo="denied"), "状态码 200，retCode=1，retInfo='denied'"),
+    (FakeOpener(status=502, payload=b"<html>"), "状态码是 502，响应不是 JSON"),
+    (FakeOpener(payload=json.dumps([1]).encode("utf-8")), "不是 ResponseInfo"),
+    (qe_opener(data=None), "没有 data"),
+    (FakeOpener(payload=b"x" * (DEFAULT_QE_MAX_BYTES + 1)), "超过"),
+])
+def test_http_qe_reports_what_qe_returned(opener, detail):
+    client = HttpQEClient("http://qe.example", opener=opener)
+    with pytest.raises(DagError) as info:
+        client.execute("SELECT 1", max_rows=1)
+    assert info.value.code == "QE_FAILED" and detail in info.value.message
+
+
+@pytest.mark.parametrize("error, code", [
+    (urllib.error.HTTPError("http://qe.example/x", 503, "unavailable", {}, None), "QE_FAILED"),
+    (urllib.error.URLError("refused"), "QE_UNAVAILABLE"), (OSError("boom"), "QE_UNAVAILABLE"),
+])
+def test_http_qe_reports_an_unreachable_service(error, code):
+    def opener(request, timeout):
+        raise error
+    client = HttpQEClient("http://qe.example", opener=opener)
+    raises_code(lambda: client.estimate("SELECT 1"), code)
+
+
+def test_http_qe_keeps_the_column_order_and_reports_bad_shapes():
+    to_frame = HttpQEClient.to_frame
+    frame = to_frame({"columns": {"b": {"type": "string"}, "a": {"type": "BIGINT"}}, "results": [{"a": 1, "b": "x", "extra": True}]})
+    assert frame.columns.tolist() == ["b", "a", "extra"] and frame["a"].tolist() == [1] and frame["extra"].tolist() == [True]
+    assert to_frame({"columns": {"a": {}}, "results": []}).columns.tolist() == ["a"]
+    raises_code(lambda: to_frame({"results": []}), "QE_FAILED")
+    raises_code(lambda: to_frame({"columns": {"a": {}}, "results": [[1]]}), "QE_FAILED")
+
+
+def test_engine_config_chooses_between_the_http_client_and_the_sqlite_stand_in(workspace):
+    via_http = EngineConfig.create(output_dir=workspace / "o", db_path=workspace / "warehouse.db", qe_base_url="http://qe.example")
+    assert isinstance(via_http.qe, HttpQEClient) and via_http.qe.base_url == "http://qe.example"
+    assert isinstance(EngineConfig.create(output_dir=workspace / "o", db_path=workspace / "warehouse.db").qe, SqliteQEClient)
 
 
 # ---------------------------------------------------------------- 接口服务

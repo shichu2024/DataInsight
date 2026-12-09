@@ -63,6 +63,28 @@ def test_sql_node_reports_warnings_and_sql(workspace):
     assert detail.subtask == "load" and '"time_id" BETWEEN \'2026-12-01\' AND \'2026-12-08\'' in detail.data["sql"]
 
 
+def test_sql_nodes_tell_qe_the_data_source_and_granularity(workspace):
+    """sql 节点取数时把逻辑表名和数据粒度作为 routingPolicy 交给 QE；多表关联的节点每张表各交一次。"""
+    calls = []
+    inner = make_config(workspace).qe
+
+    class Recording:
+        name = "recording"
+
+        def execute(self, sql, *, max_rows, routing=None):
+            calls.append(routing)
+            return inner.execute(sql, max_rows=max_rows)
+
+        def estimate(self, sql):
+            return 0
+
+    dsl = mutate(local_dsl(), ("load", 0, "params"), {"table": "tbl_sales", "dataGranularity": "15m"})
+    execute(dsl, make_config(workspace, qe=Recording()), LocalExecutor)
+    execute(spark_dsl(), make_config(workspace, qe=Recording()), SparkExecutor)
+    assert calls == [[{"dataSourceName": "tbl_sales", "dataGranularity": "15m"}], [{"dataSourceName": "tbl_sales"}],
+                     [{"dataSourceName": "dim_region"}]]
+
+
 def test_missing_clients_are_reported_at_the_node(workspace):
     file_dsl = {"s": [{"id": "f", "type": "file", "params": {"path": "data/input.csv"}}, dict(SINK, inputs=[{"ref": "${f}"}])]}
     with pytest.raises(ExecutionError) as info:
@@ -129,7 +151,7 @@ def test_row_limit_and_unexpected_errors(workspace):
     class Broken:
         name = "broken"
 
-        def execute(self, sql, *, max_rows):
+        def execute(self, sql, *, max_rows, routing=None):
             raise RuntimeError("disk on fire")
 
         def estimate(self, sql):

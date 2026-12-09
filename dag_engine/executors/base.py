@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, NoReturn
+from typing import Any, Callable, Mapping, NoReturn
 
 import pandas as pd
 
@@ -136,14 +136,26 @@ class BaseExecutor:
     def _sql_of(node: Node, table_map, warnings: list[str]) -> str:
         return build_sql(node.params, table_map=table_map, warnings=warnings)
 
-    def _query(self, node: Node, events: EventEmitter, sql: str, warnings: list[str] = ()) -> pd.DataFrame:
-        """把 SQL 交给 QE，取回一张表。SQL 和组装时产生的告警写进事件。"""
+    def _query(self, node: Node, events: EventEmitter, sql: str, warnings: list[str] = (), *,
+               table: str | None = None) -> pd.DataFrame:
+        """把 SQL 交给 QE，取回一张表。SQL 和组装时产生的告警写进事件。多表关联的节点逐张取数，`table` 是这次取的表。"""
         for text in warnings:
             self._emit(events, node, "node_warning", message=text)
         self._emit(events, node, "node_detail", sql=sql)
-        frame = self.config.qe.execute(sql, max_rows=self.config.max_table_rows)
+        frame = self.config.qe.execute(sql, max_rows=self.config.max_table_rows, routing=self._routing(node.params, table))
         check_size(frame, self.config.max_table_rows)
         return frame
+
+    @staticmethod
+    def _routing(params: Mapping[str, Any], table: str | None = None) -> list[dict[str, str]]:
+        """sql 节点对应 QE 的 routingPolicy：数据源是节点里写的逻辑表名，另外带上数据粒度。"""
+        name = table or params.get("table")
+        policy: dict[str, str] = {}
+        if isinstance(name, str) and name:
+            policy["dataSourceName"] = name
+        if params.get("dataGranularity"):
+            policy["dataGranularity"] = str(params["dataGranularity"])
+        return [policy] if policy else []
 
     def _run_file(self, node: Node, ctx: ExecutionContext, events: EventEmitter) -> pd.DataFrame:
         if self.config.files is None:

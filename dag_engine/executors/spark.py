@@ -60,7 +60,7 @@ class SparkExecutor(BaseExecutor):
         for index, table in enumerate(tables, 1):
             warnings: list[str] = []
             sql = build_sql({"table": table}, table_map=self.config.table_map, warnings=warnings)
-            frame = self._query(node, events, sql, warnings)
+            frame = self._query(node, events, sql, warnings, table=table)
             columns.append([str(column) for column in frame.columns])
             self._upload(self._dataset(node.id, index), frame, events)
         self._columns[node.id] = columns
