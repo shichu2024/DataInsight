@@ -154,7 +154,7 @@ def test_insight_steps_run_the_dag_before_the_analysis_operators():
     assert not any(step.startswith("dag_") for step in (item["skill"] for item in steps_for(plan)))
 
 
-def test_insight_turn_executes_the_dag_and_feeds_every_operator(tmp_data, orders):
+def test_insight_turn_executes_the_dag_and_feeds_every_operator(base_url, orders):
     events, artifacts = _skill_chain()
     steps = [event["step_id"] for event in events if event["type"] == "step_start"]
     assert steps.index("dag_execute") < steps.index("anomaly")
@@ -187,7 +187,7 @@ def test_insight_turn_executes_the_dag_and_feeds_every_operator(tmp_data, orders
     assert anomaly["data"]["method"].startswith("前 4 个同星期基线残差")
 
 
-def test_animated_turn_pushes_the_same_progress(tmp_data, orders):
+def test_animated_turn_pushes_the_same_progress(base_url, orders):
     events, artifacts = _skill_chain(animate=True)
     versions = [item for item in _updates(events) if item["kind"] == "dag"]
     assert versions and versions[-1]["data"]["status"] == "succeeded"

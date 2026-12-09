@@ -64,7 +64,9 @@ try {
   await page.goto(`${base}/dag.html`);
   await waitFor(() => page.locator("#example option").count().then((count) => count >= 5), { label: "示例列表" });
   assert((await page.locator("#engineRow .engine-badge").count()) === 3, "顶栏显示三个执行器");
-  assert((await page.locator(".graph").innerText()).includes("DAG「"), "载入示例后画出 DAG 图");
+  // 示例列表出现之后页面还要调一次校验接口才画图，这里等图画出来。
+  await waitFor(async () => (await page.locator(".graph").innerText()).includes("DAG「"), { label: "载入示例后画出 DAG 图" });
+  console.log("  ok  载入示例后画出 DAG 图");
 
   console.log("2 载入示例并校验");
   const summaryIndex = await page.locator("#example option").evaluateAll((options) =>

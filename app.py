@@ -48,7 +48,7 @@ from agent.nlu import suggestions  # noqa: E402
 from agent.orchestrator import run_turn  # noqa: E402
 from agent.registry import catalog as skill_catalog  # noqa: E402
 from agents import agent_catalog  # noqa: E402
-from server import dag_api, dag_service  # noqa: E402
+from server import dag_api, dag_service, qe_mock  # noqa: E402
 from server import store, warehouse  # noqa: E402
 from server.knowledge import KB  # noqa: E402
 from server.netops_seed import ensure_netops_demo  # noqa: E402
@@ -158,6 +158,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         logger = log.warning if status >= 400 else log.debug
         logger("%s %s -> %s (%s bytes)", self.command, self.path, status, len(body))
+
+    def _qe(self):
+        """QE 查询接口的本地替身。请求不合法或执行失败时，按接口的约定返回 500 和 ResponseInfo。"""
+        try:
+            payload: Any = self._read_json()
+            error = None
+        except ValueError as exc:
+            payload, error = None, str(exc)
+        status, body = qe_mock.service().handle(payload, error=error)
+        self._json(body, status)
 
     def _error(self, message: str, status: int = 400, code: str = "BAD_REQUEST"):
         self._json({"error": {"code": code, "message": message}}, status)
@@ -307,6 +317,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path == "/api/chat":
                 self._chat()
+                return
+            if path == qe_mock.URI:
+                self._qe()
                 return
             if dag_api.dispatch(self, "POST", path, {}):
                 return

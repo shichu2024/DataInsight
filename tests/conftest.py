@@ -77,8 +77,8 @@ def tmp_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def engine(tmp_data: Path):
-    """指向临时数据目录的引擎。"""
+def engine(base_url):
+    """指向临时数据目录的引擎。sql 节点通过 HTTP 调用 QE 的本地替身，所以要有正在运行的应用服务。"""
     return dag_service.get_engine()
 
 
@@ -86,13 +86,14 @@ def engine(tmp_data: Path):
 
 @pytest.fixture
 def base_url(tmp_data) -> str:
-    """在临时数据目录上启动应用自带的 HTTP 服务，端口由系统分配。"""
+    """在临时数据目录上启动应用自带的 HTTP 服务（包括 QE 的本地替身），端口由系统分配。"""
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     dag_service.set_port(port)
     server = ThreadingHTTPServer(("127.0.0.1", port), app.Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # 缩短关闭时的等待时间：每个用例都要启动和关闭一次服务。
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{port}"
     finally:

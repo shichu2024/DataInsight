@@ -17,6 +17,7 @@ from typing import Any
 import config
 from agent import insight_operators
 from dag_engine.clients.pipeline_manager import CopySync
+from dag_engine.clients.qe_client import QE_URI
 from dag_engine.config import EngineConfig
 from dag_engine.engine import DagEngine, examples
 from dag_engine.operators.builtin import builtin_registry
@@ -46,11 +47,15 @@ _engines: dict[int, DagEngine] = {}
 _port: int | None = None
 
 
+def qe_base_url(port: int | None = None) -> str:
+    """QE 的地址：配置了真实的 QE 就用它，否则是应用自己带的本地的替身（server/qe_mock.py）。"""
+    return config.QE_BASE_URL or f"http://127.0.0.1:{port or config.PORT}"
+
+
 def build_engine(port: int | None = None) -> DagEngine:
-    """按应用的配置生成一个引擎。数仓是 QE 的替身，本地目录是各类存储的替身。"""
+    """按应用的配置生成一个引擎。QE 走它的查询接口，本地目录是各类存储的替身。"""
     base = EngineConfig.create(
         output_dir=config.DAG_OUTPUT_DIR,
-        db_path=config.WAREHOUSE_DB,
         table_map=LOGICAL_TABLE_MAP,
         file_root=config.DATA_DIR,
         allowed_file_dirs=FILE_DIRS,
@@ -58,6 +63,8 @@ def build_engine(port: int | None = None) -> DagEngine:
         allowed_api_prefixes=API_PREFIXES,
         max_table_rows=config.DAG_MAX_TABLE_ROWS,
         registry=insight_operators.register(builtin_registry()),
+        qe_base_url=qe_base_url(port),
+        qe_token=config.QE_TOKEN or None,
     )
     return DagEngine(dataclasses.replace(base, sync=CopySync(config.DAG_OUTPUT_DIR / "sync")), log=log)
 
@@ -85,7 +92,8 @@ def start() -> None:
     engine = get_engine()
     for example in examples():
         log.info("示例 DAG「%s」：\n%s", example["title"], engine.graph(example["dsl"], name=example["name"]))
-    log.info("逻辑 DAG 引擎已接入：%d 个示例，结果目录 %s", len(examples()), config.DAG_OUTPUT_DIR)
+    log.info("逻辑 DAG 引擎已接入：%d 个示例，结果目录 %s，QE 地址 %s", len(examples()), config.DAG_OUTPUT_DIR,
+             qe_base_url() + QE_URI)
 
 
 def summary() -> dict:
@@ -171,5 +179,5 @@ def save_input(rows: list, name: str) -> dict:
             "columns": [str(key) for key in rows[0]]}
 
 
-__all__ = ["LOGICAL_TABLE_MAP", "FILE_DIRS", "API_PREFIXES", "HISTORY", "build_engine", "get_engine", "reset_engine",
-           "set_port", "start", "summary", "dsl_of", "RunHistory", "read_output", "save_input"]
+__all__ = ["LOGICAL_TABLE_MAP", "FILE_DIRS", "API_PREFIXES", "HISTORY", "build_engine", "qe_base_url", "get_engine",
+           "reset_engine", "set_port", "start", "summary", "dsl_of", "RunHistory", "read_output", "save_input"]

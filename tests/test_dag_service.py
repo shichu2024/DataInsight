@@ -14,8 +14,8 @@ from server import dag_service
 def test_engine_is_wired_to_the_app_settings(tmp_data):
     engine = dag_service.build_engine(port=8799)
     settings = engine.config
-    # 数仓、文件目录、结果目录、接口地址这些外部对象都来自应用的配置。
-    assert settings.qe.db_path == config.WAREHOUSE_DB and settings.store("local").root == config.DAG_OUTPUT_DIR / "hofs"
+    # QE、文件目录、结果目录、接口地址这些外部对象都来自应用的配置。
+    assert settings.qe.base_url == "http://127.0.0.1:8799" and settings.store("local").root == config.DAG_OUTPUT_DIR / "hofs"
     assert settings.files.root == config.DATA_DIR.resolve() and settings.max_table_rows == config.DAG_MAX_TABLE_ROWS
     assert settings.table_map["retail_sales"] == "fact_orders" and settings.table_map["customers"] == "dim_customer"
     assert settings.allowed_file_dirs == ("dag_inputs", "pipeline_inputs", "demo")
@@ -27,11 +27,18 @@ def test_engine_follows_the_port_and_is_rebuilt_on_reset(tmp_data):
     dag_service.set_port(8001)
     first = dag_service.get_engine()
     assert first is dag_service.get_engine() and first.config.api.base_url == "http://127.0.0.1:8001"
+    assert first.config.qe.base_url == "http://127.0.0.1:8001"
     dag_service.set_port(8002)
     assert dag_service.get_engine().config.api.base_url == "http://127.0.0.1:8002"
     dag_service.reset_engine()
     assert dag_service.get_engine() is not first
     dag_service.set_port(None)
+
+
+def test_a_configured_qe_replaces_the_local_mock(tmp_data, monkeypatch):
+    monkeypatch.setattr(config, "QE_BASE_URL", "https://qe.example.com")
+    settings = dag_service.build_engine(port=8799).config
+    assert settings.qe.base_url == "https://qe.example.com"
 
 
 def test_summary_reports_examples_and_output_dir(tmp_data):
@@ -45,7 +52,7 @@ def test_start_logs_the_example_graphs(tmp_data, caplog):
     assert "DAG「pipeline_join」" in caplog.text
 
 
-def test_all_examples_validate_and_run(tmp_data):
+def test_all_examples_validate_and_run(base_url):
     engine = dag_service.get_engine()
     for example in examples():
         assert engine.validate(example["dsl"], name=example["name"])["ok"] is True, example["name"]
@@ -56,7 +63,7 @@ def test_all_examples_validate_and_run(tmp_data):
             assert result["status"] == "succeeded", (example["name"], result["error"])
 
 
-def test_expected_engines_for_examples(tmp_data):
+def test_expected_engines_for_examples(base_url):
     engine = dag_service.get_engine()
     chosen = {example["name"]: engine.validate(example["dsl"], name=example["name"])["route"]["engine"] for example in examples()}
     assert chosen == {"group_summary": "local", "multi_source": "local", "pipeline_join": "spark", "single_table": "qe", "summary_stats": "local"}

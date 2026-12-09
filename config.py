@@ -27,6 +27,10 @@ DAG_OUTPUT_DIR = DATA_DIR / "dag_outputs"       # 各个执行器写入的结果
 DAG_INPUT_DIR = DATA_DIR / "dag_inputs"         # 保存成文件的查询结果，file 节点可以读取
 DAG_MAX_TABLE_ROWS = int(os.environ.get("DATAINSIGHT_DAG_MAX_ROWS", "500000"))
 
+# QE（查询引擎）的地址。不填时用应用自带的本地替身（接口在 server/qe_mock.py），填了就调用真实的 QE。
+QE_BASE_URL = os.environ.get("DATAINSIGHT_QE_BASE_URL", "").strip()
+QE_TOKEN = os.environ.get("DATAINSIGHT_QE_TOKEN", "").strip()
+
 HOST = os.environ.get("DATAINSIGHT_HOST", "127.0.0.1")
 PORT = int(os.environ.get("DATAINSIGHT_PORT", "8765"))
 
