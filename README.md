@@ -228,6 +228,8 @@ Orchestrator ──────────────── 依赖编排：Que
 | `DATAINSIGHT_PORT` | `8765` | HTTP 端口 |
 | `DATAINSIGHT_DEMO_DELAY_MS` | `110` | 步骤动效间隔；设为 0 关闭 |
 | `DATAINSIGHT_SPARK_THRESHOLD` | `120000` | 本地/Spark 路由阈值 |
+| `DATAINSIGHT_QE_BASE_URL` | 空 | QE 的地址。为空时使用应用自带的 QE 接口替身（`/rest/dte/v1/queryengine/query/sql`）；设置后连接真实的 QE |
+| `DATAINSIGHT_QE_TOKEN` | 空 | 调用 QE 时带的令牌（`Authorization: Bearer`） |
 | `DATAINSIGHT_LLM` | `auto` | `0`/`off` 禁用模型边缘 |
 | `DEEPSEEK_API_KEY` | — | 可选：显式 API Key（优先于 Harness 账号） |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 显式 API Key 模式下的模型 |

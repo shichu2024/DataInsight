@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0 |
-| 日期 | 2026-12-08 |
+| 文档版本 | v1.1 |
+| 日期 | 2026-12-09 |
 | 引擎设计 | [dag_engine/README.md](../dag_engine/README.md)、[../DESIGN.md](../DESIGN.md) 第 17 节 |
 | 状态 | 已接入应用，替换了早期的分层 Demo（`layered/`、`onequery/`、`compute_engine/`） |
 
@@ -25,7 +25,7 @@
 ├──────────────────────────────┤          │        Spark（全部节点、pipeline 子任务） │
 │ server/dag_service.py        │          │                                          │
 │   按应用配置生成引擎、运行记录 │ ───────► │ 外部组件都是接口，当前用本地替身：        │
-│   输出下载、保存输入          │          │   QE → SQLite 数仓     接口 → urllib      │
+│   输出下载、保存输入          │          │   QE → 本地 QE 替身     接口 → urllib      │
 ├──────────────────────────────┤          │   文件 → 数据目录      存储 → 本地目录    │
 │ agent/insight_planner.py     │          │   pipelinemgr → 进程内                   │
 │   一句话 → DSL               │ ───────► │                                          │
@@ -34,11 +34,12 @@
 └──────────────────────────────┘          └──────────────────────────────────────────┘
 ```
 
-应用中只有 `server/dag_service.py` 引用 `dag_engine`。它把应用的数据目录、数仓、接口地址交给引擎：
+应用中只有 `server/dag_service.py` 引用 `dag_engine`。它把应用的数据目录、QE 地址、接口地址交给引擎：
 
 | 应用的配置 | 交给引擎的对象 |
 |---|---|
-| `config.WAREHOUSE_DB`（`data/warehouse.db`） | QE 的替身，只读打开 |
+| `config.QE_BASE_URL`（环境变量 `DATAINSIGHT_QE_BASE_URL`，默认为空） | QE 的地址。为空时用应用自己提供的 QE 替身（见 3.4）；设置后连接真实的 QE |
+| `config.QE_TOKEN`（环境变量 `DATAINSIGHT_QE_TOKEN`，默认为空） | 调用 QE 时带的令牌（`Authorization: Bearer`），只在设置了 QE 地址时有意义 |
 | `config.DATA_DIR` | 文件读取的根目录；file 节点只能读 `dag_inputs/`、`pipeline_inputs/`、`demo/` 之下的文件 |
 | 应用自己的地址和端口 | api 节点的基地址；只能访问 `/api/demo/` 开头的接口 |
 | `config.DAG_OUTPUT_DIR`（`data/dag_outputs/`） | 各个执行器写入结果的地方（`hdfs/`、`hofs/`、`sync/`） |
@@ -136,6 +137,26 @@ DSL 能否执行由引擎判断，结论在 `check` 里。
 python scripts/proactive_scan.py --table device_kpi --metric in_bps --webhook http://127.0.0.1:9000/hook --once
 ```
 
+### 3.4 QE 接口的本地替身
+
+引擎的 sql 节点通过 QE 的查询接口取数：`POST /rest/dte/v1/queryengine/query/sql`。当前项目没有真实的 QE，应用在自己的服务上提供了这个接口的替身（`server/qe_mock.py`），引擎按同样的地址和格式调用它。对接真实的 QE 时，把环境变量 `DATAINSIGHT_QE_BASE_URL` 指向真实的 QE，引擎、DSL 和 `/api/dag/*` 接口都不用改。
+
+| 项目 | 约定 |
+|---|---|
+| 方法和地址 | `POST /rest/dte/v1/queryengine/query/sql`，例如 `http://127.0.0.1:8765/rest/dte/v1/queryengine/query/sql` |
+| 请求体 | `query`（查询语句，必填）、`args`（按顺序绑定到 `?` 的参数值）、`routingPolicy`（路由信息，`dataSourceName` 必须是已登记的逻辑表或数仓中的表）、`context`（`limit` 是本次最多返回的行数，`marker` 是上一页返回的翻页标记）、`dataSourceVariables`、`partitions`。各字段的长度上限和格式按接口文档校验 |
+| 成功 | 状态码 200。`retCode` 为 0，`data.columns` 是各列的类型，`data.results` 是查询结果（每行一个对象），`data.queryId` 是本次查询的编号，还有下一页时 `data.marker` 是翻页标记 |
+| 失败 | 状态码 500。`retCode` 为 1001（请求不合法）、2001（SQL 执行失败）或 2002（数据源不存在），`retInfo` 是原因 |
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/rest/dte/v1/queryengine/query/sql `
+  -ContentType "Application/json" -Body '{"query": "select region, sum(revenue) as revenue from fact_orders group by region", "routingPolicy": [{"dataSourceName": "retail_sales", "dataGranularity": "15m"}], "context": {"limit": 100}}'
+```
+
+替身按请求中的 SQL 查询本地数仓 `data/warehouse.db`：数仓只读打开，只执行 SELECT 或 WITH 开头的语句。接口文档中的动态参数视图（`@{参数}`）、`SEARCH_AFTER` 翻页和分区查询，替身只校验请求格式，不做模拟。
+
+出错时的 `retCode` 取值和翻页的含义是接口文档没有写明、这里自行约定的内容，对接真实的 QE 时需要核对（`dag_engine/docs/00_QUESTIONS.md` 的 Q85–Q90）。
+
 ---
 
 ## 4. DSL 速查
@@ -217,7 +238,8 @@ node scripts/dev/test_dsh_plugin.mjs
 | 测试文件 | 覆盖的内容 |
 |---|---|
 | `dag_engine/tests/` | 引擎：DSL 解析、校验、字符图、路由、三个执行器、算子、外部组件的替身 |
-| `tests/test_dag_service.py` | 引擎按应用配置生成、DSL 的读取、运行记录、保存输入、读取输出、示例都能校验和运行 |
+| `tests/test_dag_service.py` | 引擎按应用配置生成（包括 QE 地址）、DSL 的读取、运行记录、保存输入、读取输出、示例都能校验和运行 |
+| `tests/test_qe_mock.py` | QE 接口的本地替身：请求的校验、查询结果和列类型、翻页、出错的返回、通过 HTTP 调用；引擎的 sql 节点通过这个接口取数 |
 | `tests/test_dag_api.py` | `/api/dag/*` 的路由、校验、运行、实时推送、运行记录、输出下载、规划、保存输入 |
 | `tests/test_insight_planner.py` | 数据来源的判断、分析步骤、复杂度、生成的 DSL 能被引擎校验和运行、总结 |
 | `tests/test_app_http.py` | 启动真实的 HTTP 服务：健康检查、概况、静态页面、DAG 接口、api 节点访问应用自己的接口、旧接口已移除 |
@@ -229,7 +251,7 @@ node scripts/dev/test_dsh_plugin.mjs
 
 ## 6. 已知限制
 
-1. QE、接口服务、文件读取、结果存储、pipelinemgr 目前都是本地替身；对接真实组件时替换 `EngineConfig` 中对应的对象，DSL 和接口不变。
+1. QE 目前是应用自己提供的接口替身，引擎通过 HTTP 调用它；对接真实的 QE 时设置 `DATAINSIGHT_QE_BASE_URL`（见 3.4）。替身只支持本地数仓上的单条查询，不模拟动态参数视图、`SEARCH_AFTER` 翻页和分区查询。接口服务、文件读取、结果存储、pipelinemgr 仍是本地替身，对接真实组件时替换 `EngineConfig` 中对应的对象，DSL 和接口不变。
 2. api 节点只能访问 `/api/demo/` 开头的接口，file 节点只能读取 `dag_inputs/`、`pipeline_inputs/`、`demo/` 之下的文件，这是应用层的配置。
 3. 规划器只认识关键词，对应 4 个内置算子；更复杂的分析需要直接编写 DSL，或登记新的算子。
 4. 「停止显示」只是断开界面上的推送，服务端这次运行会继续到结束。

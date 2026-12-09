@@ -53,10 +53,10 @@
 
 | 编号 | 问题 | 默认做法 |
 |---|---|---|
-| Q47 | 调用 QE 的接口 | 定义 `QEClient` 接口（`execute(sql)` 和 `estimate(sql)`）。当前项目用 `SqliteQEClient` 替身，从本地数仓按 SQL 取数 |
+| Q47 | 调用 QE 的接口 | 已确认（D54）。定义 `QEClient` 接口（`execute(sql)` 和 `estimate(sql)`），由 `HttpQEClient` 按接口的地址和格式调用 QE。引擎的单元测试不启动应用，使用进程内的 `SqliteQEClient` |
 | Q49 | sink 写入的细节 | 定义 `ResultStore` 接口。每次运行一个目录 `<输出目录>/<运行编号>/`，每项输出一个文件：表写成 CSV，结论对象写成 JSON。文件已存在时覆盖 |
 | Q50 | QE 类型中后面的子任务如何取得前面的结果 | 结果留在内存的执行上下文中 |
-| Q51 | QE 替身返回的数据 | 本地数仓 `data/warehouse.db` 中的表 |
+| Q51 | QE 替身返回的数据 | 已确认（D55）。当前项目由应用提供 QE 接口的本地替身（`server/qe_mock.py`），读取本地数仓 `data/warehouse.db` 中的表 |
 | Q54 | SQL 组装规则 | 见 [design.md](design.md) 第 6 节 |
 | Q63 | sink 节点的位置和引用方式 | 采用方案 P1：sink 是最后一个子任务的末节点，可以引用它前面任何节点 |
 | Q70 | pipelinemgr 的接口 | 定义 `PipelineManager` 接口。当前项目用进程内的替身执行 pipeline，用替身模拟 DataCube 的同步 |

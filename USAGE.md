@@ -84,6 +84,8 @@ Invoke-RestMethod http://127.0.0.1:8765/api/bootstrap
 | `DATAINSIGHT_DATA_DIR` | `./data` | 数据目录 |
 | `DATAINSIGHT_DEMO_DELAY_MS` | `110` | 步骤动效间隔，0 可关闭 |
 | `DATAINSIGHT_SPARK_THRESHOLD` | `120000` | 本地/Spark 路由阈值 |
+| `DATAINSIGHT_QE_BASE_URL` | 空 | QE 的地址；为空时使用应用自带的 QE 接口替身 |
+| `DATAINSIGHT_QE_TOKEN` | 空 | 调用 QE 时带的令牌（`Authorization: Bearer`） |
 | `DATAINSIGHT_MAX_SQL_ROWS` | `5000` | SQL 返回行数上限 |
 | `DATAINSIGHT_LLM` | `auto` | `0`/`false`/`off` 禁用模型 |
 | `DEEPSEEK_API_KEY` | 空 | 远程模型 Key |
