@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1 |
-| 日期 | 2026-12-09 |
+| 文档版本 | v1.2 |
+| 日期 | 2026-12-10 |
 | 引擎设计 | [dag_engine/README.md](../dag_engine/README.md)、[../DESIGN.md](../DESIGN.md) 第 17 节 |
 | 状态 | 已接入应用，替换了早期的分层 Demo（`layered/`、`onequery/`、`compute_engine/`） |
 
@@ -34,7 +34,7 @@
 └──────────────────────────────┘          └──────────────────────────────────────────┘
 ```
 
-应用中只有 `server/dag_service.py` 引用 `dag_engine`。它把应用的数据目录、QE 地址、接口地址交给引擎：
+应用中只有 `server/dag_service.py`、`server/dag_routing.py` 和 `agent/insight_operators.py` 引用 `dag_engine`。`dag_service` 把应用的数据目录、QE 地址、接口地址交给引擎，`dag_routing` 读取路由配置文件：
 
 | 应用的配置 | 交给引擎的对象 |
 |---|---|
@@ -45,6 +45,7 @@
 | `config.DAG_OUTPUT_DIR`（`data/dag_outputs/`） | 各个执行器写入结果的地方（`hdfs/`、`hofs/`、`sync/`） |
 | `config.DAG_INPUT_DIR`（`data/dag_inputs/`） | `/api/dag/inputs` 保存查询结果的地方 |
 | `config.DAG_MAX_TABLE_ROWS`（默认 500000） | 单个节点产出的表的行数上限，超过就报错，不截断 |
+| `config.DAG_ROUTING_FILE`（环境变量 `DATAINSIGHT_DAG_ROUTING`，默认为空） | 路由规则：执行器的先后顺序、各自适合的数据规模、停用的执行器。为空时使用默认规则 |
 
 逻辑表名到物理表名的映射（`retail_sales` → `fact_orders`、`customers` → `dim_customer` 等）也登记在 `dag_service.py`。
 
@@ -96,6 +97,8 @@ events    逐个节点的事件：run_start、route、subtask_start、node_start
 ```
 
 `/api/bootstrap` 的 `dag` 一段给出引擎是否可用、示例数量和结果目录。
+
+`/api/dag/catalog` 中与路由有关的是三项：`engines`（参与路由的执行器及其先后顺序）、`executors`（每个执行器的声明）、`routing`（当前的路由规则）。
 
 ### 3.1 规划
 
@@ -156,6 +159,16 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8765/rest/dte/v1/queryengin
 替身按请求中的 SQL 查询本地数仓 `data/warehouse.db`：数仓只读打开，只执行 SELECT 或 WITH 开头的语句。接口文档中的动态参数视图（`@{参数}`）、`SEARCH_AFTER` 翻页和分区查询，替身只校验请求格式，不做模拟。
 
 出错时的 `retCode` 取值和翻页的含义是接口文档没有写明、这里自行约定的内容，对接真实的 QE 时需要核对（`dag_engine/docs/00_QUESTIONS.md` 的 Q85–Q90）。
+
+### 3.5 执行器与路由规则
+
+引擎自带 QE、Local 和 Spark 三个执行器，当前项目直接使用它们。自带的执行器可以关闭、替换，也可以从外部增加执行器（写法见 [DAG_ROUTING.md](DAG_ROUTING.md)）。要调整执行器的先后顺序、各自适合的数据规模，或者停用某个执行器，写一个 JSON 文件，用环境变量 `DATAINSIGHT_DAG_ROUTING` 指向它，重启应用后生效：
+
+```json
+{"priority": ["local"], "disabled": ["spark"]}
+```
+
+写法、路由的过程和常见配置的效果见 [DAG_ROUTING.md](DAG_ROUTING.md)。
 
 ---
 
@@ -237,9 +250,10 @@ node scripts/dev/test_dsh_plugin.mjs
 
 | 测试文件 | 覆盖的内容 |
 |---|---|
-| `dag_engine/tests/` | 引擎：DSL 解析、校验、字符图、路由、三个执行器、算子、外部组件的替身 |
+| `dag_engine/tests/` | 引擎：DSL 解析、校验、字符图、路由、执行器注册表、三个执行器、算子、外部组件的替身 |
 | `tests/test_dag_service.py` | 引擎按应用配置生成（包括 QE 地址）、DSL 的读取、运行记录、保存输入、读取输出、示例都能校验和运行 |
 | `tests/test_qe_mock.py` | QE 接口的本地替身：请求的校验、查询结果和列类型、翻页、出错的返回、通过 HTTP 调用；引擎的 sql 节点通过这个接口取数 |
+| `tests/test_dag_routing.py` | 应用读取路由配置文件、使用引擎自带的执行器、清单接口中的执行器声明和路由规则 |
 | `tests/test_dag_api.py` | `/api/dag/*` 的路由、校验、运行、实时推送、运行记录、输出下载、规划、保存输入 |
 | `tests/test_insight_planner.py` | 数据来源的判断、分析步骤、复杂度、生成的 DSL 能被引擎校验和运行、总结 |
 | `tests/test_app_http.py` | 启动真实的 HTTP 服务：健康检查、概况、静态页面、DAG 接口、api 节点访问应用自己的接口、旧接口已移除 |

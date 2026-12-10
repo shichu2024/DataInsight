@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 版本 | v0.1 |
-| 日期 | 2026-12-08 |
+| 版本 | v0.2 |
+| 日期 | 2026-12-10 |
 | 依据 | [requirements.md](requirements.md)、[../docs/02_OVERVIEW.md](../docs/02_OVERVIEW.md) |
 | 关联 | [tasks.md](tasks.md) |
 
@@ -18,12 +18,12 @@ dag_engine/
   config.py        EngineConfig
   engine.py        DagEngine：校验、试运行、执行
   dsl/             parser（解析）、refs（引用占位符）、validator（校验规则）
-  router/          动态路由
+  router/          动态路由、路由规则（rules）、数据规模的判定（scale）
   render/          ascii（字符 DAG 图）
   runtime/         context（执行上下文）、registry（算子注册表）、events（事件）
   operators/       builtin（v1 的四个算子）
   clients/         sql_builder、qe_client、api_client、file_reader、result_store、pipeline_manager
-  executors/       base、qe、local、spark
+  executors/       base（骨架）、qe、local 和 spark（自带的三个）、registry（执行器注册表）
   examples/        示例 DSL
   tests/           单元测试
   sdd/             本目录
@@ -70,6 +70,8 @@ DagEngine.run(dsl)
 
 路由的结论是一个 `RouteDecision` 对象，包含选中的执行器、能力过滤后剩下的执行器、每个被排除的执行器及原因、规模判定的依据。它随结果返回，界面可以显示"为什么选了这个执行器"。
 
+路由模块里不出现执行器的名称。执行器用类属性声明自己的能力，登记在执行器注册表 `ExecutorRegistry`（`executors/registry.py`）中；先后顺序、各自适合的数据规模和停用与否由路由规则 `RoutingRules`（`router/rules.py`）给出。注册表和规则都可以从引擎外部提供，引擎自带 QE、Local 和 Spark 三个执行器，它们可以关闭，也可以被外部注册的同名执行器替换（D56、D57）。设计见 [../docs/06_ROUTING.md](../docs/06_ROUTING.md)，用法见 [../../docs/DAG_ROUTING.md](../../docs/DAG_ROUTING.md)。
+
 ### 3.5 执行上下文按引用计数释放
 
 解析 DAG 时统计每个节点被哪些下游节点引用。一个节点的输出被它的全部下游节点取用之后，就从执行上下文中移除，控制内存占用（对应 `04_LOCAL_ENGINE.md` 第 5 节）。
@@ -80,7 +82,7 @@ QE、接口服务、文件存储、结果存储、数据集存储、pipelinemgr�
 
 ## 4. 执行器
 
-三个执行器共用 `executors.base` 中的执行骨架：按键的顺序逐个子任务执行，节点顺序就是 DSL 中的书写顺序（校验规则 V5、V6 已保证被引用的节点排在前面）。每个节点经过同样的五步：解析引用、合并多个输入、执行、校验列名、保存输出。
+执行器共用 `executors.base` 中的执行骨架：按键的顺序逐个子任务执行，节点顺序就是 DSL 中的书写顺序（校验规则 V5、V6 已保证被引用的节点排在前面）。每个节点经过同样的五步：解析引用、合并多个输入、执行、校验列名、保存输出。
 
 | 执行器 | 支持的节点 | 结果写入 |
 |---|---|---|
@@ -89,6 +91,8 @@ QE、接口服务、文件存储、结果存储、数据集存储、pipelinemgr�
 | Spark | 全部节点，含 pipeline 子任务和多表 sql | 取数后上传数据集，改写成 pipeline 交给 `PipelineManager`，等待 `ResultSync` 同步后写入 |
 
 执行器遇到不支持的节点类型时抛出 `UnsupportedNode`，路由阶段已经排除这种情况，这里是第二道保护。
+
+上表是引擎自带的三个执行器，当前项目直接使用它们。自带的执行器可以用 `EngineConfig.create(builtin_executors=...)` 关闭（全部关闭，或者按名称关闭其中一部分）；注册一个名称相同的执行器就替换了原来的那个。
 
 ## 5. 算子的参数
 
@@ -141,7 +145,7 @@ QE、接口服务、文件存储、结果存储、数据集存储、pipelinemgr�
 
 | 接口 | 作用 |
 |---|---|
-| `GET /api/dag/catalog` | 算子清单、逻辑表清单、示例列表 |
+| `GET /api/dag/catalog` | 算子清单、逻辑表清单、执行器的声明和路由规则（`executors`、`routing`）、示例列表 |
 | `POST /api/dag/validate` | 只校验：返回违规项、DAG 图、路由结论 |
 | `POST /api/dag/run` | 开始一次运行，立即返回运行编号 |
 | `GET /api/dag/runs/{id}` | 查询运行状态、事件和结果 |
@@ -155,7 +159,7 @@ QE、接口服务、文件存储、结果存储、数据集存储、pipelinemgr�
 
 | 层次 | 内容 | 位置 |
 |---|---|---|
-| 引擎单元测试 | 解析、引用、校验的每条规则、画图、路由、四个算子、SQL 组装、各个替身、三个执行器、引擎入口 | `dag_engine/tests/` |
+| 引擎单元测试 | 解析、引用、校验的每条规则、画图、路由、四个算子、SQL 组装、各个替身、执行器注册表、三个执行器、引擎入口 | `dag_engine/tests/` |
 | 应用接口测试 | `/api/dag/*` 的每个接口，含事件流 | `tests/test_dag_api.py` |
 | 规划器测试 | 问题到 DSL 的转换 | `tests/test_insight_planner.py` |
 | 界面测试 | 用 Playwright 打开 DAG 页面，载入示例，执行，检查实时状态和输出，保存截图 | `tests/e2e/dag_page.spec.mjs` |

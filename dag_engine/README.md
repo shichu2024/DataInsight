@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.1 |
-| 日期 | 2026-12-08 |
+| 文档版本 | v1.2 |
+| 日期 | 2026-12-10 |
 | 状态 | 设计稿，待评审，尚未实现 |
 | 位置 | `dag_engine/`（独立目录，初期随 DataInsight 一起演进） |
 | 关联 | [设计梳理记录与已确认的决策](docs/00_QUESTIONS.md)、被替换的旧实现说明（已归档）[docs/archive/LAYERS_IMPLEMENTATION.md](../docs/archive/LAYERS_IMPLEMENTATION.md)、应用接入说明 [docs/DAG_ENGINE.md](../docs/DAG_ENGINE.md) |
@@ -33,6 +33,7 @@ dag_engine/
     03_QE_ENGINE.md      第 3 部分：QE 引擎执行器
     04_LOCAL_ENGINE.md   第 4 部分：Local 引擎执行器
     05_SPARK_ENGINE.md   第 5 部分：Spark 引擎执行器
+    06_ROUTING.md        第 6 部分：动态路由与执行器注册
 ```
 
 代码目录的规划见第 2 部分的 2.2 节，待评审。
@@ -46,6 +47,7 @@ dag_engine/
 | 3 | [03_QE_ENGINE.md](docs/03_QE_ENGINE.md) | QE 引擎执行器 | 设计稿，待评审。调用 QE 的接口等四项留到实现前确认 |
 | 4 | [04_LOCAL_ENGINE.md](docs/04_LOCAL_ENGINE.md) | Local 引擎执行器 | 设计稿，待评审 |
 | 5 | [05_SPARK_ENGINE.md](docs/05_SPARK_ENGINE.md) | Spark 引擎执行器 | 设计稿，待评审。pipelinemgr 的接口留到实现前确认 |
+| 6 | [06_ROUTING.md](docs/06_ROUTING.md) | 执行器的声明、执行器注册表、路由规则、路由的步骤 | 设计稿，待评审。依据 D56，留待确认的做法 Q91–Q95。用法见 [../docs/DAG_ROUTING.md](../docs/DAG_ROUTING.md) |
 
 文档的写法：
 
@@ -81,7 +83,7 @@ dag_engine/
 | 子任务 | DAG 顶层的一个键值对，包含一组节点。分为普通子任务和 pipeline 子任务 |
 | 表型算子 | 输出一张表的算子，如 `filter_sort`、`groupby_agg` |
 | 总结型算子 | 输出一个结论对象的算子，如 `summary_stats`，只能被 sink 节点引用 |
-| 动态路由 | 分析 DAG 的特征，为整个 DAG 选择一个执行引擎。优先级从高到低为 QE、Local、Spark |
+| 动态路由 | 分析 DAG 的特征，为整个 DAG 选择一个执行引擎。默认的先后顺序是 QE、Local、Spark，可以由路由规则调整（[docs/06_ROUTING.md](docs/06_ROUTING.md)） |
 | QE 引擎 | Query Engine（查询引擎）类型的执行器。对应现有的 OneQuery 执行路径；后续对接内部查询引擎，在当前项目中是 mock |
 | QE | 引擎之外的查询引擎，执行 SQL，底层对接 Druid、HDFS、GaussDB |
 | Local 引擎 | 在引擎进程内执行算子的执行器。适合小规模数据，支持逻辑表、文件、接口三类数据源，结果写入 HOFS |

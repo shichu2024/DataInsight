@@ -158,7 +158,7 @@ dim_region ──┘
 
 ## 7. 动态算力路由
 
-由逻辑 DAG 引擎在 `validate` 和 `run` 时给出路由结论（`route` 事件）：QE 不支持 python 节点，数据规模不大时留在本地执行器，规模超过 `large_sql_rows` 时才考虑 Spark。见解流程里的 `dag_validate`、`dag_execute` 把结论转成界面上的“执行器路由”卡片，旧的应用层 `scale_probe` 已经移除。
+由逻辑 DAG 引擎在 `validate` 和 `run` 时给出路由结论（`route` 事件）：QE 不支持 python 节点，数据规模不大时留在本地执行器，规模超过 `large_sql_rows` 时才考虑 Spark。执行器从注册表中读取，先后顺序、各自适合的数据规模和停用可以配置，见 [DAG_ROUTING.md](DAG_ROUTING.md)。见解流程里的 `dag_validate`、`dag_execute` 把结论转成界面上的“执行器路由”卡片，旧的应用层 `scale_probe` 已经移除。
 
 Spark 是本地 Mock：分区、阶段、Executor 数量、Shuffle 描述都是真实计算的展示，底层仍由 pandas 完成，保证单机可演示。
 

@@ -1201,9 +1201,9 @@ v3.1–v3.3 的分层 Demo（`layered/`、`onequery/`、`compute_engine/`、`/ap
 | 部分 | 位置 | 说明 |
 |---|---|---|
 | 引擎 | `dag_engine/` | 独立的 Python 包，不引用应用代码。DSL → 解析 → 规则校验 → 字符 DAG 图 → 选择执行器 → 逐个节点执行 → 结果存储 |
-| 执行器 | `dag_engine/executors/` | QE（单表 sql、sink）、Local（全部节点）、Spark（全部节点、pipeline 子任务）。按能力过滤，再按数据规模和优先级选择 |
+| 执行器 | `dag_engine/executors/` | 引擎自带 QE（单表 sql、sink）、Local（全部节点，在进程内执行算子）和 Spark（全部节点、pipeline 子任务）。自带的执行器可以关闭，执行器可以从外部注册、同名替换、移除；路由按能力过滤，再做数据规模比较，按先后顺序选择，规则可以配置（[docs/DAG_ROUTING.md](docs/DAG_ROUTING.md)） |
 | 外部组件 | `dag_engine/clients/` | QE、接口服务、文件读取、结果存储、pipelinemgr 都是接口。QE 通过 HTTP 接口调用（`POST /rest/dte/v1/queryengine/query/sql`），当前由应用提供这个接口的本地替身（查询本地数仓）；其余用本地替身（本地目录、进程内执行） |
-| 应用接入 | `server/dag_service.py`、`server/dag_api.py` | 按应用的配置生成引擎；`/api/dag/*` 提供目录、校验、画图、运行、实时推送、规划、运行记录、输出下载、保存输入 |
+| 应用接入 | `server/dag_service.py`、`server/dag_api.py`、`server/dag_routing.py` | 按应用的配置生成引擎；`/api/dag/*` 提供目录、校验、画图、运行、实时推送、规划、运行记录、输出下载、保存输入 |
 | 界面 | `web/dag.html`、`web/js/dag.js` | DAG 工作台：编辑 DSL、校验并看图、实时查看节点状态、查看和下载输出、回看运行记录 |
 | 规划 | `agent/insight_planner.py` | 一句话的问题 → 数据源、分析步骤、可被引擎校验的 DSL |
 | 总结 | `agent/insight_summarizer.py` | 根据运行结果生成结论、证据、置信度 |

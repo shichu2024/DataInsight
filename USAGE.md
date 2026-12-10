@@ -86,6 +86,7 @@ Invoke-RestMethod http://127.0.0.1:8765/api/bootstrap
 | `DATAINSIGHT_SPARK_THRESHOLD` | `120000` | 本地/Spark 路由阈值 |
 | `DATAINSIGHT_QE_BASE_URL` | 空 | QE 的地址；为空时使用应用自带的 QE 接口替身 |
 | `DATAINSIGHT_QE_TOKEN` | 空 | 调用 QE 时带的令牌（`Authorization: Bearer`） |
+| `DATAINSIGHT_DAG_ROUTING` | 空 | DAG 路由配置文件（JSON）的路径，用来调整执行器的先后顺序、适合的数据规模和停用；为空时使用默认规则。写法见 [docs/DAG_ROUTING.md](docs/DAG_ROUTING.md) |
 | `DATAINSIGHT_MAX_SQL_ROWS` | `5000` | SQL 返回行数上限 |
 | `DATAINSIGHT_LLM` | `auto` | `0`/`false`/`off` 禁用模型 |
 | `DEEPSEEK_API_KEY` | 空 | 远程模型 Key |

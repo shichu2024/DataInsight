@@ -230,6 +230,7 @@ Orchestrator ──────────────── 依赖编排：Que
 | `DATAINSIGHT_SPARK_THRESHOLD` | `120000` | 本地/Spark 路由阈值 |
 | `DATAINSIGHT_QE_BASE_URL` | 空 | QE 的地址。为空时使用应用自带的 QE 接口替身（`/rest/dte/v1/queryengine/query/sql`）；设置后连接真实的 QE |
 | `DATAINSIGHT_QE_TOKEN` | 空 | 调用 QE 时带的令牌（`Authorization: Bearer`） |
+| `DATAINSIGHT_DAG_ROUTING` | 空 | DAG 路由配置文件（JSON）的路径，用来调整执行器的先后顺序、适合的数据规模和停用；为空时使用默认规则。写法见 [docs/DAG_ROUTING.md](docs/DAG_ROUTING.md) |
 | `DATAINSIGHT_LLM` | `auto` | `0`/`off` 禁用模型边缘 |
 | `DEEPSEEK_API_KEY` | — | 可选：显式 API Key（优先于 Harness 账号） |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 显式 API Key 模式下的模型 |

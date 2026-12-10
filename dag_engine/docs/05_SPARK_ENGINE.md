@@ -2,8 +2,8 @@
 
 | 项目 | 内容 |
 |---|---|
-| 文档版本 | v1.0 |
-| 日期 | 2026-12-08 |
+| 文档版本 | v1.1 |
+| 日期 | 2026-12-10 |
 | 状态 | 设计稿，待评审 |
 | 关联 | [README.md](../README.md)、[02_OVERVIEW.md](02_OVERVIEW.md)、[04_LOCAL_ENGINE.md](04_LOCAL_ENGINE.md)、[00_QUESTIONS.md](00_QUESTIONS.md) |
 
@@ -19,7 +19,7 @@ Spark 引擎执行器对接内部的 Spark pipeline 引擎，适用于以下任�
 - DAG 中含有 pipeline 子任务。
 - sql 节点需要关联多张逻辑表（D34、D36）。
 
-它在三个执行器中优先级最低。DAG 中含有 Local 引擎无法处理的内容，或者数据规模超过 Local 引擎的处理能力时，由动态路由选中它。
+在当前项目的三个执行器中，它的 `priority` 最大，排在最后。先后顺序可以由路由规则调整，见 [06_ROUTING.md](06_ROUTING.md)。DAG 中含有 Local 引擎无法处理的内容，或者数据规模超过 Local 引擎的处理能力时，由动态路由选中它。
 
 Spark pipeline 只能计算 HDFS 数据集中的数据。DAG 中的逻辑表、API 和文件三类数据源，都要先取数并上传到左侧的 HDFS，才能参加计算。计算结果默认保存在左侧的 HDFS 中，需要同步到右侧的 HOFS 之后，才能被下游使用。
 
