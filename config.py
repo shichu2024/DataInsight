@@ -26,6 +26,8 @@ PIPELINE_UPLOAD_DIR = DATA_DIR / "pipeline_inputs"
 DAG_OUTPUT_DIR = DATA_DIR / "dag_outputs"       # 各个执行器写入的结果（hdfs、hofs）和同步目录
 DAG_INPUT_DIR = DATA_DIR / "dag_inputs"         # 保存成文件的查询结果，file 节点可以读取
 DAG_MAX_TABLE_ROWS = int(os.environ.get("DATAINSIGHT_DAG_MAX_ROWS", "500000"))
+# 路由配置文件的路径（JSON，写法见 docs/DAG_ROUTING.md 第 4 节）。不填时使用默认的路由规则。
+DAG_ROUTING_FILE = os.environ.get("DATAINSIGHT_DAG_ROUTING", "").strip()
 
 # QE（查询引擎）的地址。不填时用应用自带的本地替身（接口在 server/qe_mock.py），填了就调用真实的 QE。
 QE_BASE_URL = os.environ.get("DATAINSIGHT_QE_BASE_URL", "").strip()

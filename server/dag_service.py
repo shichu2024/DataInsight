@@ -1,7 +1,8 @@
 """应用与逻辑 DAG 引擎之间的适配层（D2、D8）。
 
-应用中只有这个模块和 agent/insight_operators.py 引用 dag_engine：前者把应用的数据目录、数仓、接口地址交给引擎，
-后者把应用自己的分析算子登记到引擎的算子注册表；这里另外为接口层提供运行记录、输出下载、保存输入文件几项应用自己负责的能力。
+应用中只有这个模块、server/dag_routing.py 和 agent/insight_operators.py 引用 dag_engine：第一个把应用的数据目录、数仓、接口地址交给引擎，
+dag_routing 把路由规则的配置文件交给引擎，insight_operators 把应用自己的分析算子登记到引擎的算子注册表；
+这里另外为接口层提供运行记录、输出下载、保存输入文件几项应用自己负责的能力。
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any
 
 import config
 from agent import insight_operators
+from server import dag_routing
 from dag_engine.clients.pipeline_manager import CopySync
 from dag_engine.clients.qe_client import QE_URI
 from dag_engine.config import EngineConfig
@@ -53,7 +55,8 @@ def qe_base_url(port: int | None = None) -> str:
 
 
 def build_engine(port: int | None = None) -> DagEngine:
-    """按应用的配置生成一个引擎。QE 走它的查询接口，本地目录是各类存储的替身。"""
+    """按应用的配置生成一个引擎。QE 走它的查询接口，本地目录是各类存储的替身，
+    执行器用引擎自带的 QE、Local 和 Spark，路由规则由应用提供。"""
     base = EngineConfig.create(
         output_dir=config.DAG_OUTPUT_DIR,
         table_map=LOGICAL_TABLE_MAP,
@@ -65,6 +68,7 @@ def build_engine(port: int | None = None) -> DagEngine:
         registry=insight_operators.register(builtin_registry()),
         qe_base_url=qe_base_url(port),
         qe_token=config.QE_TOKEN or None,
+        routing=dag_routing.load_rules(),
     )
     return DagEngine(dataclasses.replace(base, sync=CopySync(config.DAG_OUTPUT_DIR / "sync")), log=log)
 
@@ -93,7 +97,7 @@ def start() -> None:
     for example in examples():
         log.info("示例 DAG「%s」：\n%s", example["title"], engine.graph(example["dsl"], name=example["name"]))
     log.info("逻辑 DAG 引擎已接入：%d 个示例，结果目录 %s，QE 地址 %s", len(examples()), config.DAG_OUTPUT_DIR,
-             qe_base_url() + QE_URI)
+             qe_base_url(_port) + QE_URI)
 
 
 def summary() -> dict:

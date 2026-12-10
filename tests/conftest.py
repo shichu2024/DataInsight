@@ -68,6 +68,7 @@ def tmp_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(config, "DATA_DIR", data)
     monkeypatch.setattr(config, "DAG_OUTPUT_DIR", data / "dag_outputs")
     monkeypatch.setattr(config, "DAG_INPUT_DIR", data / "dag_inputs")
+    monkeypatch.setattr(config, "DAG_ROUTING_FILE", "")
     monkeypatch.setattr(config, "WAREHOUSE_DB", warehouse)
     # server.warehouse 在导入时记下了数仓的位置，/api/demo/* 接口走它，所以也要换掉。
     monkeypatch.setattr(warehouse_module, "WAREHOUSE_DB", warehouse)
