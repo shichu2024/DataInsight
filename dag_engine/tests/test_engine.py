@@ -6,10 +6,14 @@ import time
 import pytest
 
 from dag_engine.config import EngineConfig
-from dag_engine.engine import EXECUTORS, DagEngine, RunHandle
-from dag_engine.errors import DagError
+from dag_engine.executors.local import LocalExecutor
+from dag_engine.engine import DagEngine, RunHandle
+from dag_engine.errors import DagError, RouteError
 
-import dag_engine.engine as engine_module
+from dag_engine.executors.base import BaseExecutor
+from dag_engine.model import NODE_TYPES
+from dag_engine.router.rules import RoutingRules
+
 from conftest import local_dsl, make_config, mutate, sales_dsl
 
 
@@ -26,7 +30,8 @@ def test_init_logs_the_engine_architecture(workspace, caplog):
         DagEngine(make_config(workspace, graph_style="ascii"))
     assert "逻辑 DAG 引擎初始化" in caplog.text and "1 parse" in caplog.text and "QE 执行器" in caplog.text
     assert "┼" not in caplog.text and "─" not in caplog.text
-    assert set(EXECUTORS) == {"qe", "local", "spark"}
+    assert make_config(workspace).executors.names == ("qe", "local", "spark")
+    assert "执行器=qe(" in caplog.text and "local(" in caplog.text and "spark(" in caplog.text
 
 
 def test_catalog_lists_what_the_ui_needs(workspace):
@@ -98,15 +103,17 @@ def test_run_reports_validation_and_execution_failures(workspace):
 
 
 def test_engine_bugs_become_a_failed_result(workspace, caplog, monkeypatch):
-    class Boom:
+    class Boom(BaseExecutor):
+        name, supports, scale, supports_multi_table_sql = "local", NODE_TYPES, "small", False
+
         def __init__(self, config):
             pass
 
         def run(self, *args):
             raise KeyError("bug")
-    monkeypatch.setitem(engine_module.EXECUTORS, "local", Boom)
+    config = make_config(workspace, executors=[Boom])
     with caplog.at_level(logging.ERROR, logger="dag_engine"):
-        result = DagEngine(make_config(workspace)).run(local_dsl())
+        result = DagEngine(config).run(local_dsl())
     assert result["status"] == "failed" and result["error"]["code"] == "INTERNAL_ERROR"
     assert result["error"]["message"] == "KeyError: 'bug'" and "引擎内部出错" in caplog.text
 
@@ -153,3 +160,71 @@ def test_scale_judgement_ignores_broken_clients(workspace):
     first = engine.validate(local_dsl())["route"]
     second = engine.validate(local_dsl())["route"]
     assert first == {**second, "engine": "local", "large_scale": False, "evidence": []}
+
+
+# ------------------------------------------------------------------ 执行器的注册与路由规则（06_ROUTING.md）
+
+def test_builtin_executors_can_be_switched_off(workspace):
+    """关闭自带的执行器之后一个执行器都没有，带算子的 DAG 没有执行器可用。"""
+    config = make_config(workspace, builtin_executors=False)
+    assert config.executors.names == () and DagEngine(config).catalog()["engines"] == []
+    with pytest.raises(RouteError) as info:
+        DagEngine(config).validate(local_dsl())
+    assert info.value.code == "NO_EXECUTOR"
+
+
+def test_external_executors_work_without_the_builtin_ones(workspace):
+    """关闭自带的执行器，只注册一个外部的执行器：带算子的 DAG 由它执行，路由结论和清单里只有它。"""
+    config = make_config(workspace, builtin_executors=False, executors=[LocalExecutor])
+    assert config.executors.names == ("local",)
+    result = DagEngine(config).run(local_dsl())
+    assert result["status"] == "succeeded" and result["route"]["engine"] == "local"
+    assert result["route"]["priority"] == ["local"] and result["route"]["rejected"] == []
+    assert [item["name"] for item in DagEngine(config).catalog()["executors"]] == ["local"]
+    assert make_config(workspace).executors.names == ("qe", "local", "spark")
+
+
+def test_builtin_executors_can_be_switched_off_by_name(workspace):
+    """只关闭 Local：写出保留的 QE 和 Spark。带算子的 DAG 交给 Spark，清单里不再有 Local。"""
+    config = make_config(workspace, builtin_executors=("qe", "spark"))
+    assert config.executors.names == ("qe", "spark")
+    decision = DagEngine(config).validate(local_dsl())["route"]
+    assert decision["engine"] == "spark" and decision["priority"] == ["qe", "spark"]
+    assert [item["engine"] for item in decision["rejected"]] == ["qe"] and decision["large_scale"] is False
+    assert [item["name"] for item in DagEngine(config).catalog()["executors"]] == ["qe", "spark"]
+    registered = make_config(workspace, builtin_executors=("qe", "spark"), executors=[LocalExecutor])
+    assert DagEngine(registered).catalog()["engines"] == ["qe", "local", "spark"]
+
+
+seen = []
+
+
+class Counting(LocalExecutor):
+    """从外部注册的执行器。名称与自带的 Local 相同，注册之后替换它。"""
+
+    def _run_python(self, node, ctx, events):
+        seen.append(node.id)
+        return super()._run_python(node, ctx, events)
+
+
+def test_a_registered_executor_is_used_for_a_whole_run(workspace):
+    config = make_config(workspace, executors=[Counting])
+    assert config.executors.get("local") is Counting
+    result = DagEngine(config).run(local_dsl(), run_id="run_ext")
+    assert result["status"] == "succeeded" and result["route"]["engine"] == "local" and seen == ["by_region"]
+    assert (workspace / "out" / "hofs" / "run_ext" / "data.csv").is_file()
+
+
+def test_routing_rules_reach_the_engine(workspace):
+    rules = RoutingRules(judge=lambda dag: (True, ["调用方给出的依据"]))
+    decision = DagEngine(make_config(workspace, routing=rules)).validate(local_dsl())["route"]
+    assert decision["engine"] == "spark" and decision["large_scale"] is True and decision["evidence"] == ["调用方给出的依据"]
+    disabled = DagEngine(make_config(workspace, routing=RoutingRules.from_dict({"disabled": ["qe"]}))).validate(sales_dsl())["route"]
+    assert disabled["engine"] == "local" and disabled["priority"] == ["local", "spark"]
+
+
+def test_catalog_describes_registered_executors_and_rules(workspace):
+    catalog = DagEngine(make_config(workspace, routing=RoutingRules.from_dict({"priority": ["local"]}))).catalog()
+    assert catalog["engines"] == ["local", "qe", "spark"]
+    assert [item["name"] for item in catalog["executors"]] == ["qe", "local", "spark"]
+    assert catalog["executors"][2]["scale"] == "large" and catalog["routing"] == {"priority": ["local"], "scale": {}, "disabled": []}

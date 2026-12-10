@@ -12,6 +12,10 @@ from dag_engine.executors.base import BaseExecutor
 class QeExecutor(BaseExecutor):
     name = "qe"
     supports = ("sql", "sink")
+    supports_multi_table_sql = False
+    priority = 10
+    scale = "any"
+    description = "只做查询，不做算子计算"
 
 
 __all__ = ["QeExecutor"]

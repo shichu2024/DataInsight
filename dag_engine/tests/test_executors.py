@@ -4,12 +4,12 @@ import pytest
 
 from dag_engine.clients.pipeline_manager import NullSync
 from dag_engine.errors import DagError, ExecutionError
-from dag_engine.executors.local import LocalExecutor
 from dag_engine.executors.qe import QeExecutor
 from dag_engine.executors.spark import SparkExecutor
 from dag_engine.dsl.parser import parse_dsl
 from dag_engine.runtime.context import EventEmitter
 
+from dag_engine.executors.local import LocalExecutor
 from conftest import local_dsl, make_config, mutate, sales_dsl, spark_dsl
 
 SINK = {"id": "out", "type": "sink", "outputs": ["data"], "inputs": [{"ref": "${NODE}"}]}

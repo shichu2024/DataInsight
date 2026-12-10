@@ -27,6 +27,9 @@ class SparkExecutor(BaseExecutor):
     name = "spark"
     supports = NODE_TYPES
     supports_pipeline = True
+    priority = 30
+    scale = "large"
+    description = "把 DAG 改写成 pipeline 交给 pipelinemgr，适合大规模数据"
 
     def _begin(self, dag: Dag, run_id: str | None) -> None:
         super()._begin(dag, run_id)

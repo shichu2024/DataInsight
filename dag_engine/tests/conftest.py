@@ -114,10 +114,15 @@ def workspace(tmp_path):
 
 
 def make_config(tmp_path, **overrides):
-    """基于临时目录生成引擎配置。接口服务用替身，同步用复制到目录的替身。"""
+    """基于临时目录生成引擎配置。接口服务用替身，同步用复制到目录的替身。
+
+    `executors` 是从外部注册的执行器，`builtin_executors` 为 False 时关闭自带的执行器。
+    """
+    executors = overrides.pop("executors", None)
+    builtin = overrides.pop("builtin_executors", True)
     config = EngineConfig.create(
         output_dir=tmp_path / "out", db_path=tmp_path / "warehouse.db", table_map=TABLE_MAP, file_root=tmp_path,
-        allowed_file_dirs=("data",), allowed_api_prefixes=("/api/demo/",))
+        allowed_file_dirs=("data",), allowed_api_prefixes=("/api/demo/",), executors=executors, builtin_executors=builtin)
     opener = overrides.pop("opener", None) or FakeOpener()
     config = replace(config, api=HttpApiClient("http://product.example", allowed_prefixes=("/api/demo/",), opener=opener),
                      sync=CopySync(tmp_path / "sync"))

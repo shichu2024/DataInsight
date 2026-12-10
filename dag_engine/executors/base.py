@@ -1,25 +1,28 @@
 """执行器的骨架：按键的顺序逐个子任务执行，节点按书写顺序执行，每个节点经过同样的五步。
 
-三个执行器共用的内容都在这里：
+各个执行器共用的内容都在这里：
 - 事件的产生：子任务开始和结束、节点开始、成功、失败，以及执行过程中的附加信息（生成的 SQL、告警）；
 - 数据源节点的取数：sql、file、api；
 - sink 节点写出结果。
 
-Local 和 Spark 执行器的差别在于"算子在哪里运行、中间结果放在哪里"，见各自的模块。
+从外部接入一个执行器时继承这个类：用类属性声明它能够处理什么（06_ROUTING.md 第 3 节），路由据此选择执行器，
+不需要实例化它；自己特有的节点写成 `_run_<节点类型>` 方法。
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, NoReturn
+from typing import TYPE_CHECKING, Any, Callable, Mapping, NoReturn
 
 import pandas as pd
+
+if TYPE_CHECKING:
+    from dag_engine.config import EngineConfig
 
 from dag_engine.clients.pipeline_manager import Lookup
 from dag_engine.clients.result_store import ResultStore, preview
 from dag_engine.clients.sql_builder import build_sql
-from dag_engine.config import EngineConfig
 from dag_engine.errors import DagError, ExecutionError, NodeError, UnsupportedNode
 from dag_engine.model import NODE_TYPES, Dag, Node, Ref
 from dag_engine.runtime.context import EventEmitter, ExecutionContext, check_size, elapsed_ms, new_run_id, summarize
@@ -45,9 +48,14 @@ class Output:
 class BaseExecutor:
     """执行器共用的执行流程。子类声明自己支持的节点，并实现自己特有的节点。"""
 
+    # 路由据以选择执行器的声明（06_ROUTING.md 第 3 节）
     name = "base"
     supports: tuple[str, ...] = ()       # 支持的节点类型
     supports_pipeline = False            # 是否支持 pipeline 子任务
+    supports_multi_table_sql = True      # 是否支持关联多张逻辑表的 sql 节点
+    priority = 100                       # 候选执行器的先后顺序，数值小的排在前面
+    scale = "any"                        # 适合的数据规模：any 不限，small 只适合小规模，large 适合大规模
+    description = ""                     # 一句说明，出现在清单里
 
     def __init__(self, config: EngineConfig) -> None:
         self.config = config

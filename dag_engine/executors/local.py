@@ -17,6 +17,10 @@ from dag_engine.runtime.runner import run_python
 class LocalExecutor(BaseExecutor):
     name = "local"
     supports = NODE_TYPES
+    supports_multi_table_sql = False
+    priority = 20
+    scale = "small"
+    description = "在引擎进程内执行算子，适合小规模数据"
 
     def _run_python(self, node: Node, ctx: ExecutionContext, events: EventEmitter) -> Any:
         inputs = [ctx.get(ref) for ref in node.inputs]

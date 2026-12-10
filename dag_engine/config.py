@@ -13,7 +13,9 @@ from dag_engine.clients.pipeline_manager import (DatasetStore, InMemoryDatasetSt
 from dag_engine.clients.qe_client import QEClient, HttpQEClient, SqliteQEClient, empty_client
 from dag_engine.clients.result_store import InMemoryResultStore, LocalResultStore, ResultStore
 from dag_engine.dsl.validator import ValidationOptions
+from dag_engine.executors.registry import BuiltinExecutors, ExecutorRegistry, executors_of
 from dag_engine.operators.builtin import builtin_registry
+from dag_engine.router.rules import RoutingRules
 from dag_engine.runtime.registry import OperatorRegistry
 
 DEFAULT_MAX_TABLE_ROWS = 100000          # 节点之间传递的表的行数上限
@@ -29,7 +31,10 @@ class EngineConfig:
     qe: QEClient = field(default_factory=empty_client)
     api: ApiClient | None = None
     files: FileReader | None = None
-    # 各个执行器把结果写入的存储：qe 对应 HDFS，local 和 spark 对应 HOFS
+    # 参与路由的执行器，以及路由的规则（06_ROUTING.md）。默认是自带的 QE、Local 和 Spark，可以按名称关闭，可以从外部注册和替换
+    executors: ExecutorRegistry = field(default_factory=ExecutorRegistry.builtin)
+    routing: RoutingRules = field(default_factory=RoutingRules)
+    # 各个执行器把结果写入的存储：qe 对应 HDFS，其余对应 HOFS
     result_stores: Mapping[str, ResultStore] = field(default_factory=lambda: {"default": InMemoryResultStore()})
     datasets: DatasetStore = field(default_factory=InMemoryDatasetStore)
     pipelines: PipelineManager | None = None
@@ -56,10 +61,14 @@ class EngineConfig:
                file_root: str | Path = ".", allowed_file_dirs: tuple[str, ...] = ("data",),
                api_base_url: str = "", api_token: str | None = None, allowed_api_prefixes: tuple[str, ...] = (),
                registry: OperatorRegistry | None = None, qe_base_url: str = "", qe_token: str | None = None,
+               executors=None, builtin_executors: BuiltinExecutors = True, routing: RoutingRules | Mapping | None = None,
                **limits: int) -> EngineConfig:
         """为当前项目生成配置：本地数据文件作为数仓和文件目录，本地目录作为各类存储的替身。
 
         QE 的来源二选一：给了 `qe_base_url` 就按 QE 的接口约定通过网络调用，否则用 `db_path` 生成进程内的替身。
+        `executors` 是从外部注册的执行器，注册到自带的 QE、Local 和 Spark 之上，名称相同的替换；
+        `builtin_executors` 是自带的执行器的开关：True（默认）全部保留，False 全部关闭，名称的列表只保留写到的，没有写到的关闭；
+        `routing` 是路由规则。
         """
         output = Path(output_dir)
         hofs = LocalResultStore(output / "hofs")
@@ -75,7 +84,9 @@ class EngineConfig:
             qe=qe,
             api=HttpApiClient(api_base_url, token=api_token, allowed_prefixes=allowed_api_prefixes) if api_base_url else None,
             files=LocalFileReader(file_root, allowed_file_dirs),
-            result_stores={"qe": LocalResultStore(output / "hdfs"), "local": hofs, "spark": hofs, "default": hofs},
+            executors=executors_of(executors, builtin_executors),
+            routing=RoutingRules.of(routing),
+            result_stores={"qe": LocalResultStore(output / "hdfs"), "spark": hofs, "default": hofs},
             datasets=InMemoryDatasetStore(),
             pipelines=InProcessPipelineManager(operators, limits.get("max_table_rows", DEFAULT_MAX_TABLE_ROWS)),
             table_map=dict(table_map or {}),

@@ -13,24 +13,20 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
-from dag_engine.clients.sql_builder import build_sql
 from dag_engine.config import EngineConfig
 from dag_engine.dsl.parser import parse_dsl
 from dag_engine.dsl.validator import RULES, validate
 from dag_engine.errors import DagError, DslError, ExecutionError, ValidationError
-from dag_engine.executors.local import LocalExecutor
-from dag_engine.executors.qe import QeExecutor
-from dag_engine.executors.spark import SparkExecutor
 from dag_engine.model import NODE_TYPES, Dag
 from dag_engine.operators.builtin import AGG_FUNCS
 from dag_engine.render.architecture import render_architecture
 from dag_engine.render.ascii import render_ascii
-from dag_engine.router.router import ENGINES, RouteDecision, capable, route
+from dag_engine.router.router import RouteDecision, route
+from dag_engine.router.scale import judge_scale
 from dag_engine.runtime.context import EventEmitter, Event, new_run_id
 
 logger = logging.getLogger("dag_engine")
 
-EXECUTORS = {"qe": QeExecutor, "local": LocalExecutor, "spark": SparkExecutor}
 EXAMPLES_DIR = Path(__file__).parent / "examples"
 
 
@@ -71,7 +67,9 @@ class DagEngine:
     def __init__(self, config: EngineConfig | None = None, *, log: logging.Logger | None = None) -> None:
         self.config = config or EngineConfig()
         self._log = log or logger
-        self._log.info("逻辑 DAG 引擎初始化：QE=%s，接口服务=%s，文件读取=%s，pipelinemgr=%s\n%s",
+        executors = self.config.executors.enabled(self.config.routing)
+        self._log.info("逻辑 DAG 引擎初始化：执行器=%s，QE=%s，接口服务=%s，文件读取=%s，pipelinemgr=%s\n%s",
+                       "、".join(f"{spec.name}({spec.description})" for spec in executors) or "无",
                        getattr(self.config.qe, "name", type(self.config.qe).__name__),
                        "已配置" if self.config.api else "未配置",
                        "已配置" if self.config.files else "未配置",
@@ -87,7 +85,9 @@ class DagEngine:
                            "optional": list(spec.optional), "description": spec.description}
                           for spec in self.config.registry.specs()],
             "tables": sorted(self.config.table_map),
-            "engines": list(ENGINES),
+            "engines": [spec.name for spec in self.config.executors.enabled(self.config.routing)],
+            "executors": self.config.executors.describe(),
+            "routing": self.config.routing.to_dict(),
             "node_types": list(NODE_TYPES),
             "rules": [{"code": rule.code, "description": rule.description} for rule in RULES],
             "agg_funcs": list(AGG_FUNCS),
@@ -124,35 +124,12 @@ class DagEngine:
         return dag, graph, violations, decision
 
     def _route(self, dag: Dag) -> RouteDecision:
-        candidates = capable(dag)
-        large_scale, evidence = (False, ())
-        if "qe" not in candidates and "local" in candidates and "spark" in candidates:
-            large_scale, evidence = self._judge_scale(dag)
-        decision = route(dag, large_scale=large_scale, evidence=evidence)
+        rules = self.config.routing
+        judge = rules.judge or (lambda d: judge_scale(d, self.config))
+        decision = route(dag, self.config.executors, rules, judge)
         self._log.info("路由：%s；%s", decision.engine, "；".join(f"{r.engine} 被排除：{r.reason}" for r in decision.rejected)
                        or "没有被排除的执行器")
         return decision
-
-    def _judge_scale(self, dag: Dag) -> tuple[bool, list[str]]:
-        """规模判定：文件的大小和查询的行数。判断时出错的节点留给执行阶段报错。"""
-        evidence: list[str] = []
-        for node in dag:
-            try:
-                if node.type == "file" and self.config.files is not None:
-                    size = self.config.files.size(node.params["path"])
-                    if size > self.config.large_file_bytes:
-                        evidence.append(f"节点 {node.id} 的文件有 {size} 字节，超过 {self.config.large_file_bytes}")
-                elif node.type == "sql" and not node.is_multi_table_sql:
-                    rows = self.config.qe.estimate(self._sql(node))
-                    if rows > self.config.large_sql_rows:
-                        evidence.append(f"节点 {node.id} 的查询约有 {rows} 行，超过 {self.config.large_sql_rows}")
-            except Exception:  # noqa: BLE001 - 规模判定失败不等于 DAG 不能执行
-                continue
-        return bool(evidence), evidence
-
-    def _sql(self, node) -> str:
-        warnings: list[str] = []
-        return build_sql(node.params, table_map=self.config.table_map, warnings=warnings)
 
     # ------------------------------------------------------------- 执行
 
@@ -174,7 +151,7 @@ class DagEngine:
             result["route"] = decision.to_dict()
             events.emit("route", **decision.to_dict())
             self._log.info("运行 %s 的 DAG 图：\n%s", run_id, graph)
-            executor = EXECUTORS[decision.engine](self.config)
+            executor = self.config.executors.create(decision.engine, self.config)
             outputs = executor.run(dag, events, run_id)
             result["status"] = "succeeded"
             result["outputs"] = {key: output.to_dict() for key, output in outputs.items()}
@@ -218,4 +195,4 @@ class DagEngine:
         return handle
 
 
-__all__ = ["DagEngine", "RunHandle", "EXECUTORS", "examples", "statuses_of"]
+__all__ = ["DagEngine", "RunHandle", "examples", "statuses_of"]
